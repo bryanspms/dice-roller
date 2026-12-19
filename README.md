@@ -1,7 +1,5 @@
 # 3D Dice Roller (Godot 4)
 
-Copyright (c) 2026-2027 Bryan Price. Licensed under the [MIT License](./LICENSE).
-
 A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persistent selections, and an organized top-down result view.
 
 ## Features
@@ -58,3 +56,29 @@ godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
 ```
 
+---
+
+## <span>Help Me Help You</span>
+
+Dice Roller is independently built and maintained, and developing it takes time—especially testing desktop integrations and keeping it reliable across Linux setups and Windows. Your support helps me continue improving the project, fixing issues, and keeping it free and local-first. If Green Man is useful to you, a contribution is greatly appreciated.
+
+
+<a href="https://www.buymeacoffee.com/bryanspms" target="_blank">
+  <img src= "BuyMeAcoffee-qrCode.png" alt="Buy Me A Coffee" width="180">
+</a>
+&nbsp;&nbsp;
+<a href="https://www.buymeacoffee.com/bryanspms" target="_blank">
+  <img src= "BuyMeAcoffee.gif" alt="Buy Me A Coffee" width="180">
+</a>
+
+---
+
+## <span>License</span>
+
+Dice Roller is licensed under the [MIT License](LICENSE). Copyright (c) 2026 by Bryan Price. See the license file for the full terms.
+
+## <span>Attribution</span>
+
+If you build upon Dice Roller, attribution is appreciated:
+
+> Based on dice-roller (github.com/bryanspms/dice-roller) by Bryan Price

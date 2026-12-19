@@ -1,7 +1,5 @@
 # Project Status
 
-Copyright (c) 2026-2027 Bryan Price. Licensed under the [MIT License](./LICENSE).
-
 ## Complete
 
 - [x] Godot 4 project configuration, startup scene, and enlarged resizable viewport.
@@ -23,3 +21,15 @@ Copyright (c) 2026-2027 Bryan Price. Licensed under the [MIT License](./LICENSE)
 godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
 ```
+
+---
+
+## <span>License</span>
+
+Dice Roller is licensed under the [MIT License](LICENSE). Copyright (c) 2026 by Bryan Price. See the license file for the full terms.
+
+## <span>Attribution</span>
+
+If you build upon Dice Roller, attribution is appreciated:
+
+> Based on dice-roller (github.com/bryanspms/dice-roller) by Bryan Price

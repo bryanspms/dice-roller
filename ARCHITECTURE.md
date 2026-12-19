@@ -1,7 +1,5 @@
 # Dice Roller Architecture
 
-Copyright (c) 2026-2027 Bryan Price. Licensed under the [MIT License](./LICENSE).
-
 ## Runtime
 
 - `project.godot` configures Godot 4.8, the Compatibility renderer, and a 1600×1000 resizable viewport.
@@ -88,3 +86,14 @@ Dice settle individually after remaining below the velocity thresholds for a sus
 
 An actual dice tower, with a reliable inlet, baffles, exit chute, and sequential release, is intentionally not part of the current runtime. The existing `tower_builder.gd` name is historical; today it builds only the tray and lips.
 
+---
+
+## <span>License</span>
+
+Dice Roller is licensed under the [MIT License](LICENSE). Copyright (c) 2026 by Bryan Price. See the license file for the full terms.
+
+## <span>Attribution</span>
+
+If you build upon Dice Roller, attribution is appreciated:
+
+> Based on dice-roller (github.com/bryanspms/dice-roller) by Bryan Price
