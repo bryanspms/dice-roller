@@ -6,6 +6,8 @@ const DIE_SCRIPT := preload("res://scripts/die.gd")
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
 const TRAY_OFFSET := Vector3(1.5, 0.0, 0.0)
 const TRAY_ROTATION := deg_to_rad(25.0)
+const RAIN_SCREEN_MARGIN := 56.0
+const RAIN_HEIGHT_VARIATION := 2.0
 
 var _ui: CanvasLayer
 var _dice: Array[Die] = []
@@ -72,39 +74,67 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 	if audio_enabled and audio_manager:
 		audio_manager.play_dice_roll()
 
-	var column := 0
-	var row := 0
-	for die_type in DIE_TYPES:
+	var spawn_types: Array[String] = []
+	for die_type: String in DIE_TYPES:
 		for _index in range(int(counts.get(die_type, 0))):
-			var die := DIE_SCRIPT.new()
-			die.configure(die_type, physics_enabled)
-			die.audio_enabled = audio_enabled
-			var spawn_margin := die.size_radius() + 0.25
-			die.position = TRAY_OFFSET + Vector3(
-				clampf(-4.5 + column, -6.5 + spawn_margin, 6.5 - spawn_margin),
-				6.5 + row * 0.18,
-				clampf(-3.0 + row, -5.0 + spawn_margin, 5.0 - spawn_margin),
-			).rotated(Vector3.UP, TRAY_ROTATION)
-			die.rotation = Vector3(randf(), randf(), randf()) * TAU
-			add_child(die)
-			_dice.append(die)
-			if physics_enabled:
-				var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
-				die.apply_impulse(Vector3(
-					randf_range(-1.8, 1.8) + toward_center.x,
-					randf_range(-0.8, 0.15),
-					randf_range(-1.8, 1.8) + toward_center.z,
-				), Vector3.ZERO)
-				die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
-			else:
-				die.freeze = true
-				die.reveal()
-			column += 1
-			if column >= 10:
-				column = 0
-				row += 1
+			spawn_types.append(die_type)
+	spawn_types.shuffle()
+
+	var spawn_slots: Array[Vector2i] = []
+	for row in range(7):
+		for column in range(10):
+			spawn_slots.append(Vector2i(column, row))
+	spawn_slots.shuffle()
+
+	for index in range(spawn_types.size()):
+		var die_type := spawn_types[index]
+		var spawn_slot := spawn_slots[index]
+		var die := DIE_SCRIPT.new()
+		die.configure(die_type, physics_enabled)
+		die.audio_enabled = audio_enabled
+		var spawn_margin := die.size_radius() + 0.25
+		var spawn_position := TRAY_OFFSET + Vector3(
+			clampf(-4.5 + spawn_slot.x, -6.5 + spawn_margin, 6.5 - spawn_margin),
+			0.0,
+			clampf(-3.0 + spawn_slot.y, -5.0 + spawn_margin, 5.0 - spawn_margin),
+		).rotated(Vector3.UP, TRAY_ROTATION)
+		if physics_enabled:
+			spawn_position.y = _screen_top_spawn_height(spawn_position) + randf_range(
+				0.0, RAIN_HEIGHT_VARIATION
+			)
+		else:
+			spawn_position.y = 6.5 + spawn_slot.y * 0.18
+		die.position = spawn_position
+		die.rotation = Vector3(randf(), randf(), randf()) * TAU
+		add_child(die)
+		_dice.append(die)
+		if physics_enabled:
+			var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
+			die.apply_impulse(Vector3(
+				randf_range(-1.8, 1.8) + toward_center.x,
+				randf_range(-0.8, 0.15),
+				randf_range(-1.8, 1.8) + toward_center.z,
+			), Vector3.ZERO)
+			die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
+		else:
+			die.freeze = true
+			die.reveal()
 
 	_finish_timer.start(10.0 if physics_enabled else 0.2)
+
+func _screen_top_spawn_height(landing_position: Vector3) -> float:
+	var viewport_height := get_viewport().get_visible_rect().size.y
+	var screen_top_ratio := tan(deg_to_rad(_camera.fov * 0.5)) * (
+		1.0 + 2.0 * RAIN_SCREEN_MARGIN / viewport_height
+	)
+	# Solve for the world-space rise that projects just above the camera's top edge.
+	var offset := landing_position - _camera.global_position
+	var camera_up := _camera.global_basis.y
+	var camera_forward := -_camera.global_basis.z
+	var depth := camera_forward.dot(offset)
+	var vertical_offset := camera_up.dot(offset)
+	var height_per_unit := camera_up.y - screen_top_ratio * camera_forward.y
+	return maxf((screen_top_ratio * depth - vertical_offset) / height_per_unit, 0.0)
 
 func _finish_roll() -> void:
 	_arrange_settled_dice()

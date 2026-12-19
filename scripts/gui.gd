@@ -71,6 +71,11 @@ func _ready() -> void:
 	_roll_button.pressed.connect(_request_roll)
 	actions.add_child(_roll_button)
 
+	var reset := Button.new()
+	reset.text = "Reset"
+	reset.pressed.connect(_reset_counts)
+	actions.add_child(reset)
+
 	var exit := Button.new()
 	exit.text = "Exit"
 	exit.pressed.connect(func() -> void: exit_requested.emit())
@@ -121,6 +126,10 @@ func _request_roll() -> void:
 	var selected := counts()
 	_save_counts(selected)
 	roll_requested.emit(selected, _physics.button_pressed, _audio.button_pressed)
+
+func _reset_counts() -> void:
+	for spinner: SpinBox in spinners.values():
+		spinner.value = 0
 
 func _save_counts(selected: Dictionary) -> void:
 	var config := ConfigFile.new()

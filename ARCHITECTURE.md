@@ -46,6 +46,7 @@ sequenceDiagram
     opt Sound enabled
         Main->>Audio: play_dice_roll()
     end
+    Main->>Main: Shuffle selected dice and tray spawn slots
     loop For each selected die
         Main->>Die: Configure and add to scene
         Die->>Factory: Create mesh, collision, and face markings
@@ -69,10 +70,10 @@ sequenceDiagram
 
 ## Modules
 
-- `scripts/main.gd` owns the environment, centered spawn grid, fixed roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
+- `scripts/main.gd` owns the environment, camera-aware rain spawns over the tray, fixed roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
 - `scripts/die.gd` owns rigid-body physics, collision repulsion, velocity-based settling, final face orientation, result markings, hover callouts, and mesh footprint calculations.
 - `scripts/die_mesh_factory.gd` owns geometry and collision shapes for d4, d6, d8, d10, d12, d20, and the 100-face d100. It also defines standard relative sizes and face-value mapping.
-- `scripts/gui.gd` owns the collapsible dice-count panel, roll/exit actions, toggles, totals, and persistent dice-count storage in `user://dice_counts.cfg`.
+- `scripts/gui.gd` owns the collapsible dice-count panel, roll/reset/exit actions, toggles, totals, and persistent dice-count storage in `user://dice_counts.cfg`.
 - `scripts/tower_builder.gd` owns only the current large 18×14 containment tray and raised perimeter lips.
 - `scripts/audio_manager.gd` loads the WAV files from `audio/`. Collision playback reuses the roll WAV. The win WAV is played at roll completion; the lose WAV is loaded but has no current caller.
 
@@ -81,6 +82,8 @@ sequenceDiagram
 Each result row contains dice of only one type, and dice of the same type are sorted by descending result; a type can occupy multiple rows when its group does not fit on one row. Rows are wrapped according to tray width and spaced using measured die footprints. Selected result faces point upward, and hover callouts provide readable values after presentation. The camera frames the result group using mesh bounds; result lighting is adjusted for display and restored before the next roll.
 
 Dice settle individually after remaining below the velocity thresholds for a sustained interval. The main scene arranges and presents all dice when its fixed roll timer expires (10 seconds with physics, 0.2 seconds without physics).
+
+Selected dice and the available tray spawn slots are shuffled independently, scattering die types across the tray even when fewer than 70 dice are selected. With physics enabled, spawn heights are calculated from the current camera view so dice enter from just above the screen, with randomized height variation, orientations, and impulses to vary their fall. The final result presentation remains grouped by type. With physics disabled, dice are revealed without falling.
 
 ## Deferred Work
 

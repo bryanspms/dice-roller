@@ -59,9 +59,17 @@ static func face_markings(die_type: String, radius: float = 0.42) -> Array[Dicti
 		for index in face:
 			center += vertices[index]
 		center /= float(face.size())
+		var normal := center.normalized()
+		if die_type == "d10":
+			var a: Vector3 = vertices[face[0]]
+			var b: Vector3 = vertices[face[1]]
+			var c: Vector3 = vertices[face[2]]
+			normal = (b - a).cross(c - a).normalized()
+			if normal.dot(center) < 0.0:
+				normal = -normal
 		markings.append({
 			"center": center,
-			"normal": center.normalized(),
+			"normal": normal,
 			"value": face_value(die_type, face_index),
 		})
 	return markings
@@ -164,12 +172,14 @@ static func _trapezohedron(segments: int, radius: float) -> Dictionary:
 	vertices.append(Vector3.UP * radius)
 	vertices.append(Vector3.DOWN * radius)
 
+	# This ring height makes each four-vertex face planar.
+	var ring_height := radius * (1.0 - cos(PI / segments)) / (1.0 + cos(PI / segments))
 	for i in range(segments):
 		var angle := TAU * float(i) / float(segments)
-		vertices.append(Vector3(cos(angle) * radius * 0.78, radius * 0.28, sin(angle) * radius * 0.78))
+		vertices.append(Vector3(cos(angle) * radius * 0.78, ring_height, sin(angle) * radius * 0.78))
 		vertices.append(Vector3(
 			cos(angle + PI / float(segments)) * radius * 0.78,
-			-radius * 0.28,
+			-ring_height,
 			sin(angle + PI / float(segments)) * radius * 0.78,
 		))
 
@@ -179,7 +189,7 @@ static func _trapezohedron(segments: int, radius: float) -> Dictionary:
 		var next_upper := 2 + ((i + 1) % segments) * 2
 		var next_lower := 3 + ((i + 1) % segments) * 2
 		faces.append([top, upper, lower, next_upper])
-		faces.append([bottom, next_lower, lower, next_upper])
+		faces.append([bottom, lower, next_upper, next_lower])
 	return {"vertices": vertices, "faces": faces, "mark_faces": faces}
 
 static func _dodecahedron(radius: float) -> Dictionary:
