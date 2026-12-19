@@ -94,6 +94,18 @@ func configure(type_name: String, can_move: bool) -> void:
 	face_index = randi_range(0, MeshFactory.sides_for(type_name) - 1)
 	result = MeshFactory.face_value(type_name, face_index)
 
+func reset_for_drop(spawn_position: Vector3) -> void:
+	freeze = true
+	global_position = spawn_position
+	rotation = Vector3(randf(), randf(), randf()) * TAU
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_age = 0.0
+	_settle_started = 0.0
+	_presented = false
+	_hover_callout.visible = false
+	freeze = false
+
 func _physics_process(delta: float) -> void:
 	_age += delta
 	if freeze:

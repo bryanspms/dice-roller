@@ -59,8 +59,11 @@ sequenceDiagram
     Main->>Timer: Start (10 seconds with physics, 0.2 without)
     opt Physics enabled
         Die->>Die: Repulse collisions and settle at low velocity
+        Main->>Main: Re-drop fallen dice after three seconds
+        Main->>Timer: Restart after each re-drop
     end
     Timer-->>Main: Timeout
+    Note over Main: Wait for any pending fallen-die recovery
     Main->>Main: Group, sort, align, place, and frame results
     Main->>UI: set_result(dice)
     opt Sound enabled and dice exist
@@ -70,7 +73,7 @@ sequenceDiagram
 
 ## Modules
 
-- `scripts/main.gd` owns the environment, camera-aware rain spawns over the tray, fixed roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
+- `scripts/main.gd` owns the environment, camera-aware rain spawns over the tray, fallen-die recovery, roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
 - `scripts/die.gd` owns rigid-body physics, collision repulsion, velocity-based settling, final face orientation, result markings, hover callouts, and mesh footprint calculations.
 - `scripts/die_mesh_factory.gd` owns geometry and collision shapes for d4, d6, d8, d10, d12, d20, and the 100-face d100. It also defines standard relative sizes and face-value mapping.
 - `scripts/gui.gd` owns the collapsible dice-count panel, roll/reset/exit actions, toggles, totals, and persistent dice-count storage in `user://dice_counts.cfg`.
@@ -81,7 +84,7 @@ sequenceDiagram
 
 Each result row contains dice of only one type, and dice of the same type are sorted by descending result; a type can occupy multiple rows when its group does not fit on one row. Rows are wrapped according to tray width and spaced using measured die footprints. Selected result faces point upward, and hover callouts provide readable values after presentation. The camera frames the result group using mesh bounds; result lighting is adjusted for display and restored before the next roll.
 
-Dice settle individually after remaining below the velocity thresholds for a sustained interval. The main scene arranges and presents all dice when its fixed roll timer expires (10 seconds with physics, 0.2 seconds without physics).
+Dice settle individually after remaining below the velocity thresholds for a sustained interval. Dice that fall below the tray continue falling for three seconds before being re-dropped from above the screen with their original results. Each re-drop restarts the 10-second physics roll timer, and pending recoveries postpone presentation. Without physics, the roll timer is 0.2 seconds.
 
 Selected dice and the available tray spawn slots are shuffled independently, scattering die types across the tray even when fewer than 70 dice are selected. With physics enabled, spawn heights are calculated from the current camera view so dice enter from just above the screen, with randomized height variation, orientations, and impulses to vary their fall. The final result presentation remains grouped by type. With physics disabled, dice are revealed without falling.
 

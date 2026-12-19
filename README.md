@@ -6,7 +6,7 @@ A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persi
 
 - Up to 10 of each of `d4`, `d6`, `d8`, `d10`, `d12`, `d20`, and `d100`.
 - Standard relative RPG dice sizing, with a faceted 100-sided d100.
-- Randomized, mixed-type rain drops from above the screen into a centered containment tray, with collision repulsion and settle handling.
+- Randomized, mixed-type rain drops from above the screen into a centered containment tray, with collision repulsion, settle handling, and delayed re-drops for fallen dice.
 - Type-grouped result rows sorted by value (a die type can wrap across multiple rows), upward-facing values, hover callouts, and totals.
 - Collapsible selection panel; Physics and Sound toggles; Reset clears all die counts.
 - Dice counts persist between sessions.
@@ -55,6 +55,7 @@ Choose counts from 0–10 and select **Roll Dice**. The selections are saved aft
 godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
 godot --headless --path . --script tests/test_d10_geometry.gd
+godot --headless --path . --script tests/test_fallen_dice.gd
 ```
 
 ---

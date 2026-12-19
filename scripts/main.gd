@@ -8,6 +8,8 @@ const TRAY_OFFSET := Vector3(1.5, 0.0, 0.0)
 const TRAY_ROTATION := deg_to_rad(25.0)
 const RAIN_SCREEN_MARGIN := 56.0
 const RAIN_HEIGHT_VARIATION := 2.0
+const ROLL_DURATION := 10.0
+const FALL_RECOVERY_DELAY := 3.0
 
 var _ui: CanvasLayer
 var _dice: Array[Die] = []
@@ -21,6 +23,8 @@ var _finish_timer: Timer
 var _last_counts: Dictionary
 var _last_physics := true
 var _last_audio := true
+var _roll_active := false
+var _fall_times: Dictionary = {}
 
 func _ready() -> void:
 	randomize()
@@ -38,6 +42,10 @@ func _ready() -> void:
 	_finish_timer.one_shot = true
 	_finish_timer.timeout.connect(_finish_roll)
 	add_child(_finish_timer)
+
+func _physics_process(delta: float) -> void:
+	if _roll_active:
+		_track_fallen_dice(delta)
 
 func _build_environment() -> void:
 	_camera = Camera3D.new()
@@ -70,6 +78,7 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 	_last_physics = physics_enabled
 	_last_audio = audio_enabled
 	_clear_dice()
+	_roll_active = physics_enabled
 	var audio_manager := get_node_or_null("/root/AudioManager")
 	if audio_enabled and audio_manager:
 		audio_manager.play_dice_roll()
@@ -109,18 +118,46 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 		add_child(die)
 		_dice.append(die)
 		if physics_enabled:
-			var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
-			die.apply_impulse(Vector3(
-				randf_range(-1.8, 1.8) + toward_center.x,
-				randf_range(-0.8, 0.15),
-				randf_range(-1.8, 1.8) + toward_center.z,
-			), Vector3.ZERO)
-			die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
+			_apply_drop_impulses(die)
 		else:
 			die.freeze = true
 			die.reveal()
 
-	_finish_timer.start(10.0 if physics_enabled else 0.2)
+	_finish_timer.start(ROLL_DURATION if physics_enabled else 0.2)
+
+func _apply_drop_impulses(die: Die) -> void:
+	var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
+	die.apply_impulse(Vector3(
+		randf_range(-1.8, 1.8) + toward_center.x,
+		randf_range(-0.8, 0.15),
+		randf_range(-1.8, 1.8) + toward_center.z,
+	), Vector3.ZERO)
+	die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
+
+func _track_fallen_dice(delta: float) -> void:
+	for die in _dice:
+		if not _fall_times.has(die):
+			var below_tray := die.global_position.y < -TowerBuilderScript.TRAY_THICKNESS - die.size_radius()
+			var off_edge := _is_outside_tray(die) and (die.global_position.y < 0.0 or die.freeze)
+			if not below_tray and not off_edge:
+				continue
+			_fall_times[die] = 0.0
+		_fall_times[die] += delta
+		if _fall_times[die] < FALL_RECOVERY_DELAY:
+			continue
+		_fall_times.erase(die)
+		var spawn_position := TRAY_OFFSET + Vector3(
+			randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0)
+		).rotated(Vector3.UP, TRAY_ROTATION)
+		spawn_position.y = _screen_top_spawn_height(spawn_position) + randf_range(0.0, RAIN_HEIGHT_VARIATION)
+		die.reset_for_drop(spawn_position)
+		_apply_drop_impulses(die)
+		_finish_timer.start(ROLL_DURATION)
+
+func _is_outside_tray(die: Die) -> bool:
+	var local_position := (die.global_position - TRAY_OFFSET).rotated(Vector3.UP, -TRAY_ROTATION)
+	return absf(local_position.x) > TowerBuilderScript.TRAY_SIZE.x * 0.5 \
+		or absf(local_position.z) > TowerBuilderScript.TRAY_SIZE.y * 0.5
 
 func _screen_top_spawn_height(landing_position: Vector3) -> float:
 	var viewport_height := get_viewport().get_visible_rect().size.y
@@ -137,6 +174,15 @@ func _screen_top_spawn_height(landing_position: Vector3) -> float:
 	return maxf((screen_top_ratio * depth - vertical_offset) / height_per_unit, 0.0)
 
 func _finish_roll() -> void:
+	if _roll_active:
+		_track_fallen_dice(0.0)
+		if not _fall_times.is_empty():
+			return
+		for die in _dice:
+			if _is_outside_tray(die):
+				_finish_timer.start(0.25)
+				return
+	_roll_active = false
 	_arrange_settled_dice()
 	_ui.set_result(_dice)
 	var audio_manager := get_node_or_null("/root/AudioManager")
@@ -225,6 +271,8 @@ func _restore_roll_view() -> void:
 
 func _clear_dice() -> void:
 	_finish_timer.stop()
+	_roll_active = false
+	_fall_times.clear()
 	for die in _dice:
 		die.queue_free()
 	_dice.clear()
