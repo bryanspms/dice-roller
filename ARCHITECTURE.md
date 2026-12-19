@@ -1,5 +1,7 @@
 # Dice Roller Architecture
 
+Copyright (c) 2026-2027 Bryan Price. Licensed under the [MIT License](./LICENSE).
+
 ## Runtime
 
 - `project.godot` configures Godot 4.8, the Compatibility renderer, and a 1600×1000 resizable viewport.
@@ -7,18 +9,80 @@
 - All 3D geometry, UI, lighting, and collision resources are created programmatically.
 - Each roll supports at most 10 dice of seven types, for 70 dice total.
 
+## Architecture Diagrams
+
+### Runtime Components
+
+```mermaid
+flowchart LR
+    Player([Player]) --> UI
+    Scene["scenes/main.tscn"] --> Main["scripts/main.gd"]
+    Main -->|creates and connects| UI["scripts/gui.gd"]
+    UI -->|roll_requested| Main
+    UI -->|loads and saves selections| Config[("user://dice_counts.cfg")]
+    Main -->|builds| Tray["scripts/tower_builder.gd"]
+    Main -->|creates and arranges| Dice["scripts/die.gd instances"]
+    Dice -->|mesh, collision, face data| Factory["scripts/die_mesh_factory.gd"]
+    Main -->|roll and win audio| Audio["AudioManager autoload"]
+    Dice -->|collision playback| Audio
+    Main -->|set_result| UI
+    Main --> Camera["Camera and lighting"]
+```
+
+### Roll Lifecycle
+
+```mermaid
+sequenceDiagram
+    actor Player
+    participant UI as gui.gd
+    participant Main as main.gd
+    participant Die as die.gd
+    participant Factory as die_mesh_factory.gd
+    participant Timer
+    participant Audio as AudioManager
+
+    Player->>UI: Set counts and toggles, then roll
+    UI->>UI: Save selected counts
+    UI-->>Main: roll_requested(counts, physics, sound)
+    Main->>Main: Restore roll view and clear previous dice
+    opt Sound enabled
+        Main->>Audio: play_dice_roll()
+    end
+    loop For each selected die
+        Main->>Die: Configure and add to scene
+        Die->>Factory: Create mesh, collision, and face markings
+        alt Physics enabled
+            Main->>Die: Apply initial impulses
+        else Physics disabled
+            Main->>Die: Freeze and reveal
+        end
+    end
+    Main->>Timer: Start (10 seconds with physics, 0.2 without)
+    opt Physics enabled
+        Die->>Die: Repulse collisions and settle at low velocity
+    end
+    Timer-->>Main: Timeout
+    Main->>Main: Group, sort, align, place, and frame results
+    Main->>UI: set_result(dice)
+    opt Sound enabled and dice exist
+        Main->>Audio: play_win()
+    end
+```
+
 ## Modules
 
-- `scripts/main.gd` owns the environment, centered spawn grid, roll timer, collision-driven settling, type-grouped final layout, adaptive camera framing, and lighting transitions.
-- `scripts/die.gd` owns rigid-body physics, collision repulsion, final face orientation, result markings, hover callouts, and mesh footprint calculations.
+- `scripts/main.gd` owns the environment, centered spawn grid, fixed roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
+- `scripts/die.gd` owns rigid-body physics, collision repulsion, velocity-based settling, final face orientation, result markings, hover callouts, and mesh footprint calculations.
 - `scripts/die_mesh_factory.gd` owns geometry and collision shapes for d4, d6, d8, d10, d12, d20, and the 100-face d100. It also defines standard relative sizes and face-value mapping.
 - `scripts/gui.gd` owns the collapsible dice-count panel, roll/exit actions, toggles, totals, and persistent dice-count storage in `user://dice_counts.cfg`.
 - `scripts/tower_builder.gd` owns only the current large 18×14 containment tray and raised perimeter lips.
-- `scripts/audio_manager.gd` loads the WAV files from `audio/` and plays roll, collision, and completion sounds.
+- `scripts/audio_manager.gd` loads the WAV files from `audio/`. Collision playback reuses the roll WAV. The win WAV is played at roll completion; the lose WAV is loaded but has no current caller.
 
 ## Result Layout
 
-Dice are grouped by type, with each type restricted to its own row and values descending within the row. Rows are wrapped according to tray width, use measured die footprints, and are dynamically framed without clipping. Selected result faces point upward; hover callouts provide redundant readable values.
+Each result row contains dice of only one type, and dice of the same type are sorted by descending result; a type can occupy multiple rows when its group does not fit on one row. Rows are wrapped according to tray width and spaced using measured die footprints. Selected result faces point upward, and hover callouts provide readable values after presentation. The camera frames the result group using mesh bounds; result lighting is adjusted for display and restored before the next roll.
+
+Dice settle individually after remaining below the velocity thresholds for a sustained interval. The main scene arranges and presents all dice when its fixed roll timer expires (10 seconds with physics, 0.2 seconds without physics).
 
 ## Deferred Work
 

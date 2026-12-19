@@ -1,5 +1,7 @@
 # 3D Dice Roller (Godot 4)
 
+Copyright (c) 2026-2027 Bryan Price. Licensed under the [MIT License](./LICENSE).
+
 A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persistent selections, and an organized top-down result view.
 
 ## Features
@@ -7,11 +9,27 @@ A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persi
 - Up to 10 of each of `d4`, `d6`, `d8`, `d10`, `d12`, `d20`, and `d100`.
 - Standard relative RPG dice sizing, with a faceted 100-sided d100.
 - Centered drops, collision repulsion, a large containment tray, and settle handling.
-- Per-type rows sorted by result, aligned upward-facing values, hover callouts, and totals.
+- Type-grouped result rows sorted by value (a die type can wrap across multiple rows), upward-facing values, hover callouts, and totals.
 - Collapsible selection panel; Physics and Sound toggles.
 - Dice counts persist between sessions.
-- WAV roll, collision, and completion audio.
+- WAV-based roll and win audio, with the roll sound reused for collisions. The lose track is loaded but not currently triggered.
 - Godot 4 Compatibility renderer.
+
+## Screenshots
+
+Click an image to open its full-size capture.
+
+### Dice selection
+
+<a href="docs/screenshots/01-selection.png"><img src="docs/screenshots/01-selection.png" alt="Dice selection screen with the tray ready for a roll" width="720"></a>
+
+### Active roll
+
+<a href="docs/screenshots/02-rolling.png"><img src="docs/screenshots/02-rolling.png" alt="Polyhedral dice rolling inside the tray" width="720"></a>
+
+### Results
+
+<a href="docs/screenshots/03-results.png"><img src="docs/screenshots/03-results.png" alt="Dice arranged by type with roll totals" width="720"></a>
 
 ## Run
 
@@ -25,12 +43,12 @@ Choose counts from 0–10 and select **Roll Dice**. The selections are saved aft
 ## Structure
 
 - `scenes/main.tscn`: Minimal startup scene.
-- `scripts/main.gd`: Environment, drops, rolling, grouping, camera, and results.
+- `scripts/main.gd`: Environment, drops, timed roll completion, result layout, camera, and lighting.
 - `scripts/gui.gd`: Persisted controls and result totals.
-- `scripts/die.gd`: Physics, markings, hover callouts, and settling.
+- `scripts/die.gd`: Die physics and velocity-based settling, result-face alignment, markings, hover callouts, and mesh footprints.
 - `scripts/die_mesh_factory.gd`: Geometry, face values, and collision shapes.
 - `scripts/tower_builder.gd`: Large tray and perimeter lip.
-- `scripts/audio_manager.gd`: Audio autoload.
+- `scripts/audio_manager.gd`: Audio autoload; collision playback reuses the roll WAV, and the loaded lose WAV currently has no runtime trigger.
 - `audio/`: Roll, win, and lose sounds.
 
 ## Verification
