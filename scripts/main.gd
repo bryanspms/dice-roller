@@ -159,9 +159,9 @@ func _arrange_settled_dice() -> void:
 			die.position.z = TRAY_OFFSET.z + layout_position.z
 			die.settle_flat()
 		z_cursor += row_depth
-	_frame_result_group(columns, grouped.size(), 0.88)
+	_frame_result_group()
 
-func _frame_result_group(_columns: int, _rows: int, _spacing: float) -> void:
+func _frame_result_group() -> void:
 	var center := TRAY_OFFSET
 	var minimum := Vector3(INF, INF, INF)
 	var maximum := Vector3(-INF, -INF, -INF)

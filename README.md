@@ -24,7 +24,7 @@ Choose counts from 0–10 and select **Roll Dice**. The selections are saved aft
 
 ## Structure
 
-- `main.tscn`: Minimal startup scene.
+- `scenes/main.tscn`: Minimal startup scene.
 - `scripts/main.gd`: Environment, drops, rolling, grouping, camera, and results.
 - `scripts/gui.gd`: Persisted controls and result totals.
 - `scripts/die.gd`: Physics, markings, hover callouts, and settling.

@@ -148,6 +148,7 @@ func settle_flat() -> void:
 	angular_velocity = Vector3.ZERO
 	_raise_above_tray()
 	freeze = true
+	_presented = true
 
 func _settle() -> void:
 	if freeze:
@@ -157,6 +158,7 @@ func _settle() -> void:
 	_face_result_up()
 	_raise_above_tray()
 	freeze = true
+	_presented = true
 	settled.emit()
 
 func _face_result_up() -> void:
@@ -177,6 +179,7 @@ func _raise_above_tray() -> void:
 func reveal() -> void:
 	_face_result_up()
 	_raise_above_tray()
+	_presented = true
 
 func _add_face_markings() -> void:
 	var faces := MeshFactory.face_markings(die_type, size_radius())

@@ -3,7 +3,7 @@
 ## Runtime
 
 - `project.godot` configures Godot 4.8, the Compatibility renderer, and a 1600×1000 resizable viewport.
-- `main.tscn` instantiates `scripts/main.gd`.
+- `scenes/main.tscn` instantiates `scripts/main.gd`.
 - All 3D geometry, UI, lighting, and collision resources are created programmatically.
 - Each roll supports at most 10 dice of seven types, for 70 dice total.
 
