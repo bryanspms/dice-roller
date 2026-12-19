@@ -195,14 +195,14 @@ func _add_face_markings() -> void:
 func _add_value_ring(center: Vector3, normal: Vector3) -> void:
 	const SEGMENTS := 32
 	const RING_RADIUS := 0.15
-	var basis := _face_basis(normal)
+	var face_basis := _face_basis(normal)
 	var points: Array[Vector3] = []
 	for index in range(SEGMENTS + 1):
 		var angle := TAU * float(index) / float(SEGMENTS)
 		points.append(
 			center + normal * 0.022
-			+ basis.x * cos(angle) * RING_RADIUS
-			+ basis.y * sin(angle) * RING_RADIUS
+			+ face_basis.x * cos(angle) * RING_RADIUS
+			+ face_basis.y * sin(angle) * RING_RADIUS
 		)
 	var line := MeshInstance3D.new()
 	var mesh := ImmediateMesh.new()
@@ -243,7 +243,7 @@ func _add_pips(value: int, center: Vector3, normal: Vector3) -> void:
 			Vector2(-1, 1), Vector2(1, 1),
 		],
 	}
-	var basis := _face_basis(normal)
+	var face_basis := _face_basis(normal)
 	var pip_material := StandardMaterial3D.new()
 	pip_material.albedo_color = Color.BLACK
 	pip_material.roughness = 0.6
@@ -256,8 +256,8 @@ func _add_pips(value: int, center: Vector3, normal: Vector3) -> void:
 		sphere.rings = 6
 		pip.mesh = sphere
 		pip.material_override = pip_material
-		pip.position = center + normal * 0.018 + basis.x * offset.x * 0.13 + basis.y * offset.y * 0.13
-		pip.basis = basis
+		pip.position = center + normal * 0.018 + face_basis.x * offset.x * 0.13 + face_basis.y * offset.y * 0.13
+		pip.basis = face_basis
 		pip.scale.z = 0.22
 		add_child(pip)
 

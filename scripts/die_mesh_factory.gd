@@ -71,7 +71,7 @@ static func face_value(die_type: String, face_index: int) -> int:
 		return face_index + 1
 	return face_index + 1
 
-static func display_value(die_type: String, value: int) -> String:
+static func display_value(_die_type: String, value: int) -> String:
 	return str(value)
 
 static func _geometry_for(die_type: String, radius: float) -> Dictionary:
@@ -201,10 +201,10 @@ static func _dodecahedron(radius: float) -> Dictionary:
 			if vertex_index in ico_faces[face_index]:
 				adjacent.append(face_index)
 		var normal: Vector3 = ico_vertices[vertex_index].normalized()
-		var reference := Vector3.UP
-		if absf(normal.dot(reference)) > 0.9:
-			reference = Vector3.RIGHT
-		var tangent := reference.cross(normal).normalized()
+		var axis_reference := Vector3.UP
+		if absf(normal.dot(axis_reference)) > 0.9:
+			axis_reference = Vector3.RIGHT
+		var tangent := axis_reference.cross(normal).normalized()
 		var bitangent := normal.cross(tangent)
 		adjacent.sort_custom(func(a: int, b: int) -> bool:
 			var a_vector: Vector3 = vertices[a] - vertices[a].dot(normal) * normal
