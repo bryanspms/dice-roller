@@ -1,0 +1,5 @@
+res://scripts/main.gd
+res://scripts/die.gd
+res://scripts/die_mesh_factory.gd
+res://scripts/gui.gd
+res://scripts/tower_builder.gd

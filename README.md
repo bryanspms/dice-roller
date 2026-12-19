@@ -1,39 +1,35 @@
 # 3D Dice Roller (Godot 4)
 
-A Godot 4 dice roller with procedural 3D meshes, rigid-body physics, and audio feedback. It supports up to 10 each of `d4`, `d6`, `d8`, `d10`, `d12`, `d20`, and `d100`.
+A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persistent selections, and an organized top-down result view.
 
 ## Features
 
-- Procedural display and collision meshes for all seven die types.
-- Physics rolling, collision handling, and settle detection.
-- Roll, collision, and completion audio from the WAV files in `audio/`.
-- Per-type counts, roll and reroll controls, totals, and audio/physics toggles.
-- Godot 4.8 Compatibility renderer configuration.
+- Up to 10 of each of `d4`, `d6`, `d8`, `d10`, `d12`, `d20`, and `d100`.
+- Standard relative RPG dice sizing, with a faceted 100-sided d100.
+- Centered drops, collision repulsion, a large containment tray, and settle handling.
+- Per-type rows sorted by result, aligned upward-facing values, hover callouts, and totals.
+- Collapsible selection panel; Physics and Sound toggles.
+- Dice counts persist between sessions.
+- WAV roll, collision, and completion audio.
+- Godot 4 Compatibility renderer.
 
 ## Run
 
-Open the project in Godot:
-
 ```bash
 godot --editor --path /path/to/dice-roller
-```
-
-Or run it directly:
-
-```bash
 godot --path /path/to/dice-roller
 ```
 
-Select counts for each die type and click **Roll Dice**. **Roll Again** repeats the most recent selection.
+Choose counts from 0–10 and select **Roll Dice**. The selections are saved after every roll.
 
 ## Structure
 
 - `main.tscn`: Minimal startup scene.
-- `scripts/main.gd`: Runtime setup, spawning, settling, and results.
-- `scripts/gui.gd`: Selection and result UI.
-- `scripts/die.gd`: Rigid-body dice behavior.
-- `scripts/die_mesh_factory.gd`: Procedural geometry and collision shapes.
-- `scripts/tower_builder.gd`: Tray, walls, and baffles.
+- `scripts/main.gd`: Environment, drops, rolling, grouping, camera, and results.
+- `scripts/gui.gd`: Persisted controls and result totals.
+- `scripts/die.gd`: Physics, markings, hover callouts, and settling.
+- `scripts/die_mesh_factory.gd`: Geometry, face values, and collision shapes.
+- `scripts/tower_builder.gd`: Large tray and perimeter lip.
 - `scripts/audio_manager.gd`: Audio autoload.
 - `audio/`: Roll, win, and lose sounds.
 
@@ -43,4 +39,4 @@ Select counts for each die type and click **Roll Dice**. **Roll Again** repeats 
 godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
 ```
-# dice-roller
+

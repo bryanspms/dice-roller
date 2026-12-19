@@ -4,9 +4,17 @@ const UI_SCRIPT := preload("res://scripts/gui.gd")
 const TowerBuilderScript := preload("res://scripts/tower_builder.gd")
 const DIE_SCRIPT := preload("res://scripts/die.gd")
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
+const TRAY_OFFSET := Vector3(1.5, 0.0, 0.0)
+const TRAY_ROTATION := deg_to_rad(25.0)
 
 var _ui: CanvasLayer
 var _dice: Array[Die] = []
+var _camera: Camera3D
+var _light: DirectionalLight3D
+var _roll_camera_position := Vector3.ZERO
+var _roll_camera_basis := Basis.IDENTITY
+var _roll_light_energy := 1.4
+var _roll_light_basis := Basis.IDENTITY
 var _finish_timer: Timer
 var _last_counts: Dictionary
 var _last_physics := true
@@ -15,11 +23,12 @@ var _last_audio := true
 func _ready() -> void:
 	randomize()
 	_build_environment()
-	TowerBuilderScript.build(self)
+	var tower := TowerBuilderScript.build(self)
+	tower.position = TRAY_OFFSET
+	tower.rotation.y = TRAY_ROTATION
 
 	_ui = UI_SCRIPT.new()
 	_ui.roll_requested.connect(_roll)
-	_ui.reroll_requested.connect(_reroll)
 	_ui.exit_requested.connect(get_tree().quit)
 	add_child(_ui)
 
@@ -29,16 +38,19 @@ func _ready() -> void:
 	add_child(_finish_timer)
 
 func _build_environment() -> void:
-	var camera := Camera3D.new()
-	camera.current = true
-	camera.look_at_from_position(Vector3(9, 9, 13), Vector3(0, 1.5, 0), Vector3.UP)
-	add_child(camera)
+	_camera = Camera3D.new()
+	_camera.current = true
+	_camera.look_at_from_position(Vector3(8.0, 15.0, 12.0), TRAY_OFFSET, Vector3.UP)
+	add_child(_camera)
+	_roll_camera_position = _camera.global_position
+	_roll_camera_basis = _camera.global_basis
 
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-50, -35, 0)
-	light.light_energy = 1.4
-	light.shadow_enabled = true
-	add_child(light)
+	_light = DirectionalLight3D.new()
+	_light.rotation_degrees = Vector3(-50, -35, 0)
+	_light.light_energy = _roll_light_energy
+	_light.shadow_enabled = true
+	add_child(_light)
+	_roll_light_basis = _light.global_basis
 
 	var world := WorldEnvironment.new()
 	var environment := Environment.new()
@@ -51,6 +63,7 @@ func _build_environment() -> void:
 	add_child(world)
 
 func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> void:
+	_restore_roll_view()
 	_last_counts = counts.duplicate()
 	_last_physics = physics_enabled
 	_last_audio = audio_enabled
@@ -66,35 +79,119 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 			var die := DIE_SCRIPT.new()
 			die.configure(die_type, physics_enabled)
 			die.audio_enabled = audio_enabled
-			die.position = Vector3(-3.5 + column * 1.2, 5.5 + row * 0.3, -0.6 + (column % 2) * 0.8)
+			var spawn_margin := die.size_radius() + 0.25
+			die.position = TRAY_OFFSET + Vector3(
+				clampf(-4.5 + column, -6.5 + spawn_margin, 6.5 - spawn_margin),
+				6.5 + row * 0.18,
+				clampf(-3.0 + row, -5.0 + spawn_margin, 5.0 - spawn_margin),
+			).rotated(Vector3.UP, TRAY_ROTATION)
 			die.rotation = Vector3(randf(), randf(), randf()) * TAU
 			add_child(die)
 			_dice.append(die)
 			if physics_enabled:
-				die.apply_impulse(Vector3(randf_range(-2.0, 2.0), randf_range(-1.0, 0.5), randf_range(-2.0, 2.0)))
-				die.apply_torque_impulse(Vector3(randf_range(-3.0, 3.0), randf_range(-3.0, 3.0), randf_range(-3.0, 3.0)))
+				var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
+				die.apply_impulse(Vector3(
+					randf_range(-1.8, 1.8) + toward_center.x,
+					randf_range(-0.8, 0.15),
+					randf_range(-1.8, 1.8) + toward_center.z,
+				), Vector3.ZERO)
+				die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
 			else:
 				die.freeze = true
 				die.reveal()
 			column += 1
-			if column >= 7:
+			if column >= 10:
 				column = 0
 				row += 1
 
 	_finish_timer.start(10.0 if physics_enabled else 0.2)
 
-func _reroll() -> void:
-	if _last_counts.is_empty():
-		return
-	_roll(_last_counts, _last_physics, _last_audio)
-
 func _finish_roll() -> void:
-	for die: Die in _dice:
-		die.force_settle()
+	_arrange_settled_dice()
 	_ui.set_result(_dice)
 	var audio_manager := get_node_or_null("/root/AudioManager")
 	if _last_audio and not _dice.is_empty() and audio_manager:
 		audio_manager.play_win()
+
+func _arrange_settled_dice() -> void:
+	_dice.sort_custom(func(a: Die, b: Die) -> bool:
+		if a.die_type != b.die_type:
+			return DIE_TYPES.find(a.die_type) < DIE_TYPES.find(b.die_type)
+		return a.result > b.result
+	)
+	var grouped: Array[Array] = []
+	for die_type in DIE_TYPES:
+		var group: Array = _dice.filter(func(die: Die) -> bool: return die.die_type == die_type)
+		if group.is_empty():
+			continue
+		var die_width: float = group[0].footprint_width()
+		var spacing := die_width + 0.04
+		var max_row_length := mini(10, maxi(1, floori((17.4 + 0.04) / spacing)))
+		for offset in range(0, group.size(), max_row_length):
+			grouped.append(group.slice(offset, mini(offset + max_row_length, group.size())))
+
+	var columns := 1
+	var total_depth := 0.0
+	for group: Array in grouped:
+		columns = maxi(columns, group.size())
+		group[0].settle_flat()
+		group[0].align_to_grid(TRAY_ROTATION)
+		total_depth += group[0].footprint_depth() + 0.08
+
+	var z_cursor := -total_depth * 0.5
+	for row in range(grouped.size()):
+		var group: Array = grouped[row]
+		var die_width: float = group[0].footprint_width()
+		var spacing := die_width + 0.08
+		var start_x := -(group.size() - 1) * spacing * 0.5
+		var row_depth: float = group[0].footprint_depth() + 0.08
+		var row_z := z_cursor + row_depth * 0.5
+		for column in range(group.size()):
+			var die: Die = group[column]
+			die.settle_flat()
+			die.align_to_grid(TRAY_ROTATION)
+			var layout_position := Vector3(
+				start_x + column * spacing,
+				0.0,
+				row_z,
+			).rotated(Vector3.UP, TRAY_ROTATION)
+			die.position.x = TRAY_OFFSET.x + layout_position.x
+			die.position.z = TRAY_OFFSET.z + layout_position.z
+			die.settle_flat()
+		z_cursor += row_depth
+	_frame_result_group(columns, grouped.size(), 0.88)
+
+func _frame_result_group(_columns: int, _rows: int, _spacing: float) -> void:
+	var center := TRAY_OFFSET
+	var minimum := Vector3(INF, INF, INF)
+	var maximum := Vector3(-INF, -INF, -INF)
+	for die: Die in _dice:
+		for vertex in die.get_mesh_bounds():
+			var world_vertex := die.to_global(vertex)
+			minimum = minimum.min(world_vertex)
+			maximum = maximum.max(world_vertex)
+	center = (minimum + maximum) * 0.5
+	_camera.look_at_from_position(
+		center + Vector3(0.0, 8.0, 0.0),
+		center + Vector3(0.0, 0.3, 0.0),
+		Vector3.FORWARD.rotated(Vector3.UP, TRAY_ROTATION),
+	)
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	var viewport_size := get_viewport().get_visible_rect().size
+	var aspect_ratio := viewport_size.x / viewport_size.y
+	var group_size := maximum - minimum
+	_camera.size = maxf(group_size.z + 0.5, (group_size.x + 0.5) / aspect_ratio)
+	_light.shadow_enabled = false
+	_light.light_energy = 1.8
+	_light.look_at_from_position(TRAY_OFFSET + Vector3.UP * 12.0, TRAY_OFFSET, Vector3.FORWARD)
+
+func _restore_roll_view() -> void:
+	_camera.global_position = _roll_camera_position
+	_camera.global_basis = _roll_camera_basis
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_light.shadow_enabled = true
+	_light.light_energy = _roll_light_energy
+	_light.global_basis = _roll_light_basis
 
 func _clear_dice() -> void:
 	_finish_timer.stop()
