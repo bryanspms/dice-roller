@@ -1,0 +1,1845 @@
+
+===== ./project.godot =====
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Dice Roller"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[autoload]
+
+AudioManager="*res://scripts/audio_manager.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=1000
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+
+===== ./res:/Main.tscn =====
+<?xml version="1.0" encoding="UTF-8"?>
+<root>
+  <node type="Node" name="Main">
+    <meta>
+      <script path="res://scripts/Main.gd"/>
+    </meta>
+  </node>
+</root>
+===== ./scene_scripts/audio_manager.gd =====
+extends Node
+
+@export var max_polyphony = 10
+@export var base_volume = 0.8
+@export var velocity_pitch_scale = 0.05
+@export var velocity_volume_scale = 0.1
+
+var active_sounds = []
+
+func _ready():
+	# Initialize audio manager
+	pass
+
+func play_impact_sound(velocity: Vector3):
+	if active_sounds.size() >= max_polyphony:
+		return
+
+	# Calculate pitch and volume based on velocity magnitude
+	var velocity_magnitude = velocity.length()
+	var pitch = 1.0 + (velocity_magnitude * velocity_pitch_scale)
+	var volume = base_volume + (velocity_magnitude * velocity_volume_scale)
+	
+	# Limit volume to avoid clipping
+	volume = clamp(volume, 0.2, 1.5)
+	
+	# Select audio based on velocity magnitude
+	var audio_file = ""
+	if velocity_magnitude < 0.5:
+		audio_file = "res://audio/thud.wav"
+	elif velocity_magnitude < 1.5:
+		audio_file = "res://audio/clatter.wav"
+	else:
+		audio_file = "res://audio/clack.wav"
+	
+	# Play sound
+	var audio_stream_player = AudioStreamPlayer.new()
+	audio_stream_player.stream = load(audio_file)
+	audio_stream_player.pitch_scale = pitch
+	audio_stream_player.volume_db = linear_to_db(volume)
+	add_child(audio_stream_player)
+	audio_stream_player.finished.connect(_on_sound_finished.bind(audio_stream_player))
+	audio_stream_player.play()
+	
+	# Track active sound
+	active_sounds.append(audio_stream_player)
+	
+func _on_sound_finished(player):
+	active_sounds.erase(player)
+	player.queue_free()
+
+===== ./scene_scripts/die.gd =====
+extends RigidBody3D
+
+signal die_settled(velocity: Vector3)
+
+@export var die_type: String = "d6"
+var face_value = 1
+
+# Physics Stability Settings
+@export var bounce: float = 0.2
+@export var friction: float = 0.8
+
+func _ready():
+    # Enable Continuous Collision Detection
+    self.continuous_cd = true
+    
+    # Apply physics material
+    var material = PhysicsMaterial.new()
+    material.bounce = bounce
+    material.friction = friction
+    self.collision_layer = 1
+    self.collision_mask = 1
+    self.physics_material_override = material
+    
+    # Initialize settle detection timer
+    var timer = Timer.new()
+    timer.timeout.connect(check_settled)
+    add_child(timer)
+    timer.start(0.1)
+
+func check_settled():
+    # Check if die has settled (velocity below threshold)
+    if not freeze and linear_velocity.length() < 0.01 and angular_velocity.length() < 0.01:
+        # Freeze physics simulation
+        self.freeze = true
+        # Signal to audio manager with current velocity
+        emit_signal("die_settled", linear_velocity)
+===== ./scenes/main.tscn =====
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/dice_roller.gd" id="1"]
+
+[node name="DiceRoller" type="Node3D"]
+script = ExtResource("1")
+
+===== ./scripts/audio_manager.gd =====
+extends Node
+
+var _roll: AudioStreamPlayer
+var _win: AudioStreamPlayer
+var _lose: AudioStreamPlayer
+var _last_collision_ms := 0
+
+func _ready() -> void:
+	_roll = _add_player("res://audio/dice_roll.wav")
+	_win = _add_player("res://audio/win.wav")
+	_lose = _add_player("res://audio/lose.wav")
+
+func play_dice_roll() -> void:
+	_roll.play()
+
+func play_win() -> void:
+	_win.play()
+
+func play_lose() -> void:
+	_lose.play()
+
+func play_collision(speed: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_collision_ms < 80:
+		return
+	_last_collision_ms = now
+	_roll.volume_db = clampf(-20.0 + speed * 2.0, -20.0, -2.0)
+	_roll.play()
+
+func _add_player(path: String) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	player.stream = load(path)
+	add_child(player)
+	return player
+
+===== ./scripts/dice_roller.gd =====
+extends Node3D
+
+const UI_SCRIPT := preload("res://scripts/gui.gd")
+const TowerBuilderScript := preload("res://scripts/tower_builder.gd")
+const DIE_SCRIPT := preload("res://scripts/die.gd")
+const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
+const TRAY_OFFSET := Vector3(1.5, 0.0, 0.0)
+const TRAY_ROTATION := deg_to_rad(25.0)
+const RAIN_SCREEN_MARGIN := 56.0
+const RAIN_HEIGHT_VARIATION := 2.0
+const ROLL_DURATION := 10.0
+const FALL_RECOVERY_DELAY := 3.0
+
+var _ui: CanvasLayer
+var _dice: Array[Die] = []
+var _camera: Camera3D
+var _light: DirectionalLight3D
+var _roll_camera_position := Vector3.ZERO
+var _roll_camera_basis := Basis.IDENTITY
+var _roll_light_energy := 1.4
+var _roll_light_basis := Basis.IDENTITY
+var _finish_timer: Timer
+var _last_counts: Dictionary
+var _last_physics := true
+var _last_audio := true
+var _roll_active := false
+var _fall_times: Dictionary = {}
+
+func _ready() -> void:
+	randomize()
+	_build_environment()
+	var tower := TowerBuilderScript.build(self)
+	tower.position = TRAY_OFFSET
+	tower.rotation.y = TRAY_ROTATION
+
+	_ui = UI_SCRIPT.new()
+	_ui.roll_requested.connect(_roll)
+	_ui.exit_requested.connect(get_tree().quit)
+	add_child(_ui)
+
+	_finish_timer = Timer.new()
+	_finish_timer.one_shot = true
+	_finish_timer.timeout.connect(_finish_roll)
+	add_child(_finish_timer)
+
+func _physics_process(delta: float) -> void:
+	if _roll_active:
+		_track_fallen_dice(delta)
+
+func _build_environment() -> void:
+	_camera = Camera3D.new()
+	_camera.current = true
+	_camera.look_at_from_position(Vector3(8.0, 15.0, 12.0), TRAY_OFFSET, Vector3.UP)
+	add_child(_camera)
+	_roll_camera_position = _camera.global_position
+	_roll_camera_basis = _camera.global_basis
+
+	_light = DirectionalLight3D.new()
+	_light.rotation_degrees = Vector3(-50, -35, 0)
+	_light.light_energy = _roll_light_energy
+	_light.shadow_enabled = true
+	add_child(_light)
+	_roll_light_basis = _light.global_basis
+
+	var world := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color(0.04, 0.06, 0.09)
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.45, 0.55, 0.68)
+	environment.ambient_light_energy = 0.8
+	world.environment = environment
+	add_child(world)
+
+func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> void:
+	_restore_roll_view()
+	_last_counts = counts.duplicate()
+	_last_physics = physics_enabled
+	_last_audio = audio_enabled
+	_clear_dice()
+	_roll_active = physics_enabled
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_enabled and audio_manager:
+		audio_manager.play_dice_roll()
+
+	var spawn_types: Array[String] = []
+	for die_type: String in DIE_TYPES:
+		for _index in range(int(counts.get(die_type, 0))):
+			spawn_types.append(die_type)
+	spawn_types.shuffle()
+
+	var spawn_slots: Array[Vector2i] = []
+	for row in range(7):
+		for column in range(10):
+			spawn_slots.append(Vector2i(column, row))
+	spawn_slots.shuffle()
+
+	for index in range(spawn_types.size()):
+		var die_type := spawn_types[index]
+		var spawn_slot := spawn_slots[index]
+		var die := DIE_SCRIPT.new()
+		die.configure(die_type, physics_enabled)
+		die.audio_enabled = audio_enabled
+		var spawn_margin := die.size_radius() + 0.25
+		var spawn_position := TRAY_OFFSET + Vector3(
+			clampf(-4.5 + spawn_slot.x, -6.5 + spawn_margin, 6.5 - spawn_margin),
+			0.0,
+			clampf(-3.0 + spawn_slot.y, -5.0 + spawn_margin, 5.0 - spawn_margin),
+		).rotated(Vector3.UP, TRAY_ROTATION)
+		if physics_enabled:
+			spawn_position.y = _screen_top_spawn_height(spawn_position) + randf_range(
+				0.0, RAIN_HEIGHT_VARIATION
+			)
+		else:
+			spawn_position.y = 6.5 + spawn_slot.y * 0.18
+		die.position = spawn_position
+		die.rotation = Vector3(randf(), randf(), randf()) * TAU
+		add_child(die)
+		_dice.append(die)
+		if physics_enabled:
+			_apply_drop_impulses(die)
+		else:
+			die.freeze = true
+			die.reveal()
+
+	_finish_timer.start(ROLL_DURATION if physics_enabled else 0.2)
+
+func _apply_drop_impulses(die: Die) -> void:
+	var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
+	die.apply_impulse(Vector3(
+		randf_range(-1.8, 1.8) + toward_center.x,
+		randf_range(-0.8, 0.15),
+		randf_range(-1.8, 1.8) + toward_center.z,
+	), Vector3.ZERO)
+	die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
+
+func _track_fallen_dice(delta: float) -> void:
+	for die in _dice:
+		if not _fall_times.has(die):
+			var below_tray := die.global_position.y < -TowerBuilderScript.TRAY_THICKNESS - die.size_radius()
+			var off_edge := _is_outside_tray(die) and (die.global_position.y < 0.0 or die.freeze)
+			if not below_tray and not off_edge:
+				continue
+			_fall_times[die] = 0.0
+		_fall_times[die] += delta
+		if _fall_times[die] < FALL_RECOVERY_DELAY:
+			continue
+		_fall_times.erase(die)
+		var spawn_position := TRAY_OFFSET + Vector3(
+			randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0)
+		).rotated(Vector3.UP, TRAY_ROTATION)
+		spawn_position.y = _screen_top_spawn_height(spawn_position) + randf_range(0.0, RAIN_HEIGHT_VARIATION)
+		die.reset_for_drop(spawn_position)
+		_apply_drop_impulses(die)
+		_finish_timer.start(ROLL_DURATION)
+
+func _is_outside_tray(die: Die) -> bool:
+	var local_position := (die.global_position - TRAY_OFFSET).rotated(Vector3.UP, -TRAY_ROTATION)
+	return absf(local_position.x) > TowerBuilderScript.TRAY_SIZE.x * 0.5 \
+		or absf(local_position.z) > TowerBuilderScript.TRAY_SIZE.y * 0.5
+
+func _screen_top_spawn_height(landing_position: Vector3) -> float:
+	var viewport_height := get_viewport().get_visible_rect().size.y
+	var screen_top_ratio := tan(deg_to_rad(_camera.fov * 0.5)) * (
+		1.0 + 2.0 * RAIN_SCREEN_MARGIN / viewport_height
+	)
+	# Solve for the world-space rise that projects just above the camera's top edge.
+	var offset := landing_position - _camera.global_position
+	var camera_up := _camera.global_basis.y
+	var camera_forward := -_camera.global_basis.z
+	var depth := camera_forward.dot(offset)
+	var vertical_offset := camera_up.dot(offset)
+	var height_per_unit := camera_up.y - screen_top_ratio * camera_forward.y
+	return maxf((screen_top_ratio * depth - vertical_offset) / height_per_unit, 0.0)
+
+func _finish_roll() -> void:
+	if _roll_active:
+		_track_fallen_dice(0.0)
+		if not _fall_times.is_empty():
+			return
+		for die in _dice:
+			if _is_outside_tray(die):
+				_finish_timer.start(0.25)
+				return
+	_roll_active = false
+	_arrange_settled_dice()
+	_ui.set_result(_dice)
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if _last_audio and not _dice.is_empty() and audio_manager:
+		audio_manager.play_win()
+
+func _arrange_settled_dice() -> void:
+	_dice.sort_custom(func(a: Die, b: Die) -> bool:
+		if a.die_type != b.die_type:
+			return DIE_TYPES.find(a.die_type) < DIE_TYPES.find(b.die_type)
+		return a.result > b.result
+	)
+	var grouped: Array[Array] = []
+	for die_type in DIE_TYPES:
+		var group: Array = _dice.filter(func(die: Die) -> bool: return die.die_type == die_type)
+		if group.is_empty():
+			continue
+		var die_width: float = group[0].footprint_width()
+		var spacing := die_width + 0.04
+		var max_row_length := mini(10, maxi(1, floori((17.4 + 0.04) / spacing)))
+		for offset in range(0, group.size(), max_row_length):
+			grouped.append(group.slice(offset, mini(offset + max_row_length, group.size())))
+
+	var columns := 1
+	var total_depth := 0.0
+	for group: Array in grouped:
+		columns = maxi(columns, group.size())
+		group[0].settle_flat()
+		group[0].align_to_grid(TRAY_ROTATION)
+		total_depth += group[0].footprint_depth() + 0.08
+
+	var z_cursor := -total_depth * 0.5
+	for row in range(grouped.size()):
+		var group: Array = grouped[row]
+		var die_width: float = group[0].footprint_width()
+		var spacing := die_width + 0.08
+		var start_x := -(group.size() - 1) * spacing * 0.5
+		var row_depth: float = group[0].footprint_depth() + 0.08
+		var row_z := z_cursor + row_depth * 0.5
+		for column in range(group.size()):
+			var die: Die = group[column]
+			die.settle_flat()
+			die.align_to_grid(TRAY_ROTATION)
+			var layout_position := Vector3(
+				start_x + column * spacing,
+				0.0,
+				row_z,
+			).rotated(Vector3.UP, TRAY_ROTATION)
+			die.position.x = TRAY_OFFSET.x + layout_position.x
+			die.position.z = TRAY_OFFSET.z + layout_position.z
+			die.settle_flat()
+		z_cursor += row_depth
+	_frame_result_group()
+
+func _frame_result_group() -> void:
+	var center := TRAY_OFFSET
+	var minimum := Vector3(INF, INF, INF)
+	var maximum := Vector3(-INF, -INF, -INF)
+	for die: Die in _dice:
+		for vertex in die.get_mesh_bounds():
+			var world_vertex := die.to_global(vertex)
+			minimum = minimum.min(world_vertex)
+			maximum = maximum.max(world_vertex)
+	center = (minimum + maximum) * 0.5
+	_camera.look_at_from_position(
+		center + Vector3(0.0, 8.0, 0.0),
+		center + Vector3(0.0, 0.3, 0.0),
+		Vector3.FORWARD.rotated(Vector3.UP, TRAY_ROTATION),
+	)
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	var viewport_size := get_viewport().get_visible_rect().size
+	var aspect_ratio := viewport_size.x / viewport_size.y
+	var group_size := maximum - minimum
+	_camera.size = maxf(group_size.z + 0.5, (group_size.x + 0.5) / aspect_ratio)
+	_light.shadow_enabled = false
+	_light.light_energy = 1.8
+	_light.look_at_from_position(TRAY_OFFSET + Vector3.UP * 12.0, TRAY_OFFSET, Vector3.FORWARD)
+
+func _restore_roll_view() -> void:
+	_camera.global_position = _roll_camera_position
+	_camera.global_basis = _roll_camera_basis
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_light.shadow_enabled = true
+	_light.light_energy = _roll_light_energy
+	_light.global_basis = _roll_light_basis
+
+func _clear_dice() -> void:
+	_finish_timer.stop()
+	_roll_active = false
+	_fall_times.clear()
+	for die in _dice:
+		die.queue_free()
+	_dice.clear()
+
+===== ./scripts/die.gd =====
+class_name Die
+extends RigidBody3D
+
+signal settled
+
+const MeshFactory := preload("res://scripts/die_mesh_factory.gd")
+var die_type := "d6"
+var result := 1
+var audio_enabled := true
+var physics_enabled := true
+var _settle_started := 0.0
+var _age := 0.0
+var _mesh: ArrayMesh
+var face_index := 0
+var _presented := false
+var _hover_callout: Label3D
+
+func size_radius() -> float:
+	return MeshFactory.standard_radius(die_type)
+
+func footprint_width() -> float:
+	return size_radius() * (2.35 if die_type == "d4" else 2.0)
+
+func footprint_depth() -> float:
+	var minimum := Vector3.ZERO
+	var maximum := Vector3.ZERO
+	var initialized := false
+	for vertex in _mesh.get_faces():
+		var world_offset: Vector3 = basis * vertex
+		if not initialized:
+			minimum = world_offset
+			maximum = world_offset
+			initialized = true
+		else:
+			minimum = minimum.min(world_offset)
+			maximum = maximum.max(world_offset)
+	var extent: Vector3 = maximum - minimum
+	return extent.z
+
+func get_mesh_bounds() -> PackedVector3Array:
+	return _mesh.get_faces()
+
+func _ready() -> void:
+	continuous_cd = true
+	contact_monitor = true
+	max_contacts_reported = 4
+	input_ray_pickable = true
+	mass = maxf(1.0, pow(size_radius() / 0.42, 3) * 2.0)
+	gravity_scale = 1.8
+	angular_damp = 0.45
+	linear_damp = 0.18
+
+	var physics_material := PhysicsMaterial.new()
+	physics_material.bounce = 0.02
+	physics_material.friction = 0.95
+	physics_material_override = physics_material
+
+	var mesh_instance := MeshInstance3D.new()
+	_mesh = MeshFactory.create_mesh(die_type, size_radius())
+	mesh_instance.mesh = _mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.74, 0.08, 0.12)
+	material.roughness = 0.42
+	mesh_instance.material_override = material
+	add_child(mesh_instance)
+
+	var collision := CollisionShape3D.new()
+	collision.shape = MeshFactory.create_collision(die_type, size_radius())
+	add_child(collision)
+	_add_face_markings()
+	_hover_callout = Label3D.new()
+	_hover_callout.text = "%s: %s" % [die_type.to_upper(), MeshFactory.display_value(die_type, result)]
+	_hover_callout.font_size = 56
+	_hover_callout.pixel_size = 0.005
+	_hover_callout.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_hover_callout.fixed_size = true
+	_hover_callout.modulate = Color(0.04, 0.11, 0.22)
+	_hover_callout.outline_size = 10
+	_hover_callout.outline_modulate = Color.WHITE
+	_hover_callout.position = Vector3(0, 0.95, 0)
+	_hover_callout.visible = false
+	_hover_callout.no_depth_test = true
+	add_child(_hover_callout)
+
+	if not physics_enabled:
+		freeze = true
+	body_entered.connect(_on_body_entered)
+	mouse_entered.connect(_on_mouse_entered)
+	mouse_exited.connect(_on_mouse_exited)
+
+func configure(type_name: String, can_move: bool) -> void:
+	die_type = type_name
+	physics_enabled = can_move
+	face_index = randi_range(0, MeshFactory.sides_for(type_name) - 1)
+	result = MeshFactory.face_value(type_name, face_index)
+
+func reset_for_drop(spawn_position: Vector3) -> void:
+	freeze = true
+	global_position = spawn_position
+	rotation = Vector3(randf(), randf(), randf()) * TAU
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_age = 0.0
+	_settle_started = 0.0
+	_presented = false
+	_hover_callout.visible = false
+	freeze = false
+
+func _physics_process(delta: float) -> void:
+	_age += delta
+	if freeze:
+		return
+	_repulse_neighbors()
+	if linear_velocity.length() < 0.12 and angular_velocity.length() < 0.2 and _age > 0.75:
+		_settle_started += delta
+		if _settle_started >= 1.0:
+			_settle()
+	else:
+		_settle_started = 0.0
+
+func _repulse_neighbors() -> void:
+	if _age < 0.25:
+		return
+	for body in get_colliding_bodies():
+		if not body is Die or body.freeze:
+			continue
+		var away: Vector3 = global_position - body.global_position
+		away.y = 0.0
+		if away.length_squared() < 0.0001:
+			away = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
+		apply_central_impulse(away.normalized() * 1.8)
+		apply_torque_impulse(Vector3(
+			randf_range(-2.0, 2.0),
+			randf_range(-3.5, 3.5),
+			randf_range(-2.0, 2.0),
+		))
+
+func force_settle() -> void:
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_face_result_up()
+	_raise_above_tray()
+	freeze = true
+	_presented = true
+
+func align_to_grid(grid_rotation: float) -> void:
+	_face_result_up()
+	var face: Dictionary = MeshFactory.face_markings(die_type, size_radius())[face_index]
+	var face_up: Vector3 = global_basis * _face_basis(face.normal).y
+	face_up.y = 0.0
+	face_up = face_up.normalized()
+	var target := Vector3.FORWARD.rotated(Vector3.UP, grid_rotation)
+	var yaw_rotation := Quaternion(face_up, target)
+	global_basis = Basis(yaw_rotation) * global_basis
+	_raise_above_tray()
+
+func settle_flat() -> void:
+	_face_result_up()
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_raise_above_tray()
+	freeze = true
+	_presented = true
+
+func _settle() -> void:
+	if freeze:
+		return
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_face_result_up()
+	_raise_above_tray()
+	freeze = true
+	_presented = true
+	settled.emit()
+
+func _face_result_up() -> void:
+	var faces := MeshFactory.face_markings(die_type, size_radius())
+	var result_normal: Vector3 = global_basis * faces[face_index].normal
+	var world_rotation := Quaternion(result_normal, Vector3.UP)
+	global_basis = Basis(world_rotation) * global_basis
+
+func _raise_above_tray() -> void:
+	const TRAY_TOP := 0.0
+	const CLEARANCE := 0.015
+	var lowest_y := INF
+	for vertex in _mesh.get_faces():
+		lowest_y = minf(lowest_y, to_global(vertex).y)
+	if is_finite(lowest_y) and lowest_y < TRAY_TOP + CLEARANCE:
+		global_position.y += TRAY_TOP + CLEARANCE - lowest_y
+
+func reveal() -> void:
+	_face_result_up()
+	_raise_above_tray()
+	_presented = true
+
+func _add_face_markings() -> void:
+	var faces := MeshFactory.face_markings(die_type, size_radius())
+	for index in range(faces.size()):
+		var face: Dictionary = faces[index]
+		if die_type == "d6":
+			_add_pips(face.value, face.center, face.normal)
+		else:
+			_add_number(face.value, face.center, face.normal)
+		if die_type == "d100" and index == face_index:
+			_add_value_ring(face.center, face.normal)
+
+func _add_value_ring(center: Vector3, normal: Vector3) -> void:
+	const SEGMENTS := 32
+	const RING_RADIUS := 0.15
+	var face_basis := _face_basis(normal)
+	var points: Array[Vector3] = []
+	for index in range(SEGMENTS + 1):
+		var angle := TAU * float(index) / float(SEGMENTS)
+		points.append(
+			center + normal * 0.022
+			+ face_basis.x * cos(angle) * RING_RADIUS
+			+ face_basis.y * sin(angle) * RING_RADIUS
+		)
+	var line := MeshInstance3D.new()
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+	for point in points:
+		mesh.surface_add_vertex(point)
+	mesh.surface_end()
+	line.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color.BLACK
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line.material_override = material
+	add_child(line)
+
+func _add_number(value: int, center: Vector3, normal: Vector3) -> void:
+	var label := Label3D.new()
+	label.text = MeshFactory.display_value(die_type, value)
+	label.font_size = 32
+	label.pixel_size = 0.0042
+	label.modulate = Color.BLACK
+	label.outline_size = 2
+	label.outline_modulate = Color(0.15, 0.01, 0.02)
+	label.no_depth_test = false
+	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	label.position = center + normal * 0.012
+	label.basis = _face_basis(normal)
+	add_child(label)
+
+func _add_pips(value: int, center: Vector3, normal: Vector3) -> void:
+	const PIP_LAYOUTS := {
+		1: [Vector2.ZERO],
+		2: [Vector2(-1, -1), Vector2(1, 1)],
+		3: [Vector2(-1, -1), Vector2.ZERO, Vector2(1, 1)],
+		4: [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)],
+		5: [Vector2(-1, -1), Vector2(1, -1), Vector2.ZERO, Vector2(-1, 1), Vector2(1, 1)],
+		6: [
+			Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 0), Vector2(1, 0),
+			Vector2(-1, 1), Vector2(1, 1),
+		],
+	}
+	var face_basis := _face_basis(normal)
+	var pip_material := StandardMaterial3D.new()
+	pip_material.albedo_color = Color.BLACK
+	pip_material.roughness = 0.6
+	for offset: Vector2 in PIP_LAYOUTS[value]:
+		var pip := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.042
+		sphere.height = 0.084
+		sphere.radial_segments = 12
+		sphere.rings = 6
+		pip.mesh = sphere
+		pip.material_override = pip_material
+		pip.position = center + normal * 0.018 + face_basis.x * offset.x * 0.13 + face_basis.y * offset.y * 0.13
+		pip.basis = face_basis
+		pip.scale.z = 0.22
+		add_child(pip)
+
+func _face_basis(normal: Vector3) -> Basis:
+	var forward := normal.normalized()
+	var reference := Vector3.UP if absf(forward.dot(Vector3.UP)) < 0.9 else Vector3.FORWARD
+	var right := reference.cross(forward).normalized()
+	var up := forward.cross(right).normalized()
+	return Basis(right, up, forward)
+
+func _on_body_entered(body: Node) -> void:
+	if audio_enabled and body.is_in_group("impact_surface") and linear_velocity.length() > 0.7:
+		var audio_manager := get_node_or_null("/root/AudioManager")
+		if audio_manager:
+			audio_manager.play_collision(linear_velocity.length())
+
+func _on_mouse_entered() -> void:
+	_hover_callout.visible = _presented
+
+func _on_mouse_exited() -> void:
+	_hover_callout.visible = false
+
+===== ./scripts/die_mesh_factory.gd =====
+class_name DieMeshFactory
+extends RefCounted
+
+const DIE_SIDES := {
+	"d4": 4,
+	"d6": 6,
+	"d8": 8,
+	"d10": 10,
+	"d12": 12,
+	"d20": 20,
+	"d100": 100,
+}
+
+const SIZE_RATIOS := {
+	"d4": 17.0 / 16.0,
+	"d6": 1.0,
+	"d8": 15.5 / 16.0,
+	"d10": 1.0,
+	"d12": 18.0 / 16.0,
+	"d20": 21.0 / 16.0,
+	"d100": 2.0,
+}
+
+static func sides_for(die_type: String) -> int:
+	return DIE_SIDES.get(die_type, 6)
+
+static func standard_radius(die_type: String) -> float:
+	return 0.42 * SIZE_RATIOS.get(die_type, 1.0)
+
+static func create_mesh(die_type: String, radius: float = 0.42) -> ArrayMesh:
+	var geometry := _normalized_geometry(die_type, radius)
+	var vertices: Array = geometry["vertices"]
+	var faces: Array = geometry["faces"]
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for face in faces:
+		var points := _face_vertices(vertices, face)
+		_add_face(surface, points)
+
+	surface.index()
+	surface.generate_normals()
+	return surface.commit()
+
+static func create_collision(die_type: String, radius: float = 0.42) -> ConvexPolygonShape3D:
+	var geometry := _normalized_geometry(die_type, radius)
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = PackedVector3Array(geometry["vertices"])
+	return shape
+
+static func face_markings(die_type: String, radius: float = 0.42) -> Array[Dictionary]:
+	var geometry := _normalized_geometry(die_type, radius)
+	var vertices: Array = geometry["vertices"]
+	var faces: Array = geometry.get("mark_faces", geometry["faces"])
+	var markings: Array[Dictionary] = []
+	for face_index in range(faces.size()):
+		var face = faces[face_index]
+		var center := Vector3.ZERO
+		for index in face:
+			center += vertices[index]
+		center /= float(face.size())
+		var normal := center.normalized()
+		if die_type == "d10":
+			var a: Vector3 = vertices[face[0]]
+			var b: Vector3 = vertices[face[1]]
+			var c: Vector3 = vertices[face[2]]
+			normal = (b - a).cross(c - a).normalized()
+			if normal.dot(center) < 0.0:
+				normal = -normal
+		markings.append({
+			"center": center,
+			"normal": normal,
+			"value": face_value(die_type, face_index),
+		})
+	return markings
+
+static func face_value(die_type: String, face_index: int) -> int:
+	if die_type == "d100":
+		return face_index + 1
+	return face_index + 1
+
+static func display_value(_die_type: String, value: int) -> String:
+	return str(value)
+
+static func _geometry_for(die_type: String, radius: float) -> Dictionary:
+	match die_type:
+		"d4":
+			return _tetrahedron(radius)
+		"d6":
+			return _cube(radius)
+		"d8":
+			return _octahedron(radius)
+		"d10":
+			return _trapezohedron(5, radius)
+		"d12":
+			return _dodecahedron(radius)
+		"d20":
+			return _icosahedron(radius)
+		"d100":
+			return _hundred_face_die(radius)
+		_:
+			return _cube(radius)
+
+static func _normalized_geometry(die_type: String, radius: float) -> Dictionary:
+	var geometry := _geometry_for(die_type, radius)
+	var vertices: Array = geometry["vertices"]
+	var minimum: Vector3 = vertices[0]
+	var maximum: Vector3 = vertices[0]
+	for vertex: Vector3 in vertices:
+		minimum = minimum.min(vertex)
+		maximum = maximum.max(vertex)
+	var extent: Vector3 = maximum - minimum
+	var scale := radius * 2.0 / maxf(extent.x, maxf(extent.y, extent.z))
+	for index in range(vertices.size()):
+		vertices[index] *= scale
+	geometry["vertices"] = vertices
+	return geometry
+
+static func _tetrahedron(radius: float) -> Dictionary:
+	var scale := radius * 1.25
+	return {
+		"vertices": [
+			Vector3(scale, scale, scale),
+			Vector3(-scale, -scale, scale),
+			Vector3(-scale, scale, -scale),
+			Vector3(scale, -scale, -scale),
+		],
+		"faces": [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]],
+	}
+
+static func _cube(radius: float) -> Dictionary:
+	return {
+		"vertices": [
+			Vector3(-radius, -radius, -radius),
+			Vector3(radius, -radius, -radius),
+			Vector3(radius, radius, -radius),
+			Vector3(-radius, radius, -radius),
+			Vector3(-radius, -radius, radius),
+			Vector3(radius, -radius, radius),
+			Vector3(radius, radius, radius),
+			Vector3(-radius, radius, radius),
+		],
+		"faces": [
+			[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7],
+			[0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2],
+			[0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5],
+		],
+		"mark_faces": [
+			[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4],
+			[3, 2, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5],
+		],
+	}
+
+static func _octahedron(radius: float) -> Dictionary:
+	return {
+		"vertices": [
+			Vector3(0, radius, 0), Vector3(0, -radius, 0),
+			Vector3(radius, 0, 0), Vector3(-radius, 0, 0),
+			Vector3(0, 0, radius), Vector3(0, 0, -radius),
+		],
+		"faces": [
+			[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2],
+			[1, 4, 2], [1, 3, 4], [1, 5, 3], [1, 2, 5],
+		],
+	}
+
+static func _trapezohedron(segments: int, radius: float) -> Dictionary:
+	var vertices: Array[Vector3] = []
+	var faces: Array = []
+	var top := 0
+	var bottom := 1
+	vertices.append(Vector3.UP * radius)
+	vertices.append(Vector3.DOWN * radius)
+
+	# This ring height makes each four-vertex face planar.
+	var ring_height := radius * (1.0 - cos(PI / segments)) / (1.0 + cos(PI / segments))
+	for i in range(segments):
+		var angle := TAU * float(i) / float(segments)
+		vertices.append(Vector3(cos(angle) * radius * 0.78, ring_height, sin(angle) * radius * 0.78))
+		vertices.append(Vector3(
+			cos(angle + PI / float(segments)) * radius * 0.78,
+			-ring_height,
+			sin(angle + PI / float(segments)) * radius * 0.78,
+		))
+
+	for i in range(segments):
+		var upper := 2 + i * 2
+		var lower := 3 + i * 2
+		var next_upper := 2 + ((i + 1) % segments) * 2
+		var next_lower := 3 + ((i + 1) % segments) * 2
+		faces.append([top, upper, lower, next_upper])
+		faces.append([bottom, lower, next_upper, next_lower])
+	return {"vertices": vertices, "faces": faces, "mark_faces": faces}
+
+static func _dodecahedron(radius: float) -> Dictionary:
+	var ico := _icosahedron(1.0)
+	var ico_vertices: Array = ico["vertices"]
+	var ico_faces: Array = ico["faces"]
+	var vertices: Array = []
+
+	for face in ico_faces:
+		var center: Vector3 = (
+			ico_vertices[face[0]] + ico_vertices[face[1]] + ico_vertices[face[2]]
+		) / 3.0
+		vertices.append(center.normalized() * radius)
+
+	var faces: Array = []
+	for vertex_index in range(ico_vertices.size()):
+		var adjacent: Array[int] = []
+		for face_index in range(ico_faces.size()):
+			if vertex_index in ico_faces[face_index]:
+				adjacent.append(face_index)
+		var normal: Vector3 = ico_vertices[vertex_index].normalized()
+		var axis_reference := Vector3.UP
+		if absf(normal.dot(axis_reference)) > 0.9:
+			axis_reference = Vector3.RIGHT
+		var tangent := axis_reference.cross(normal).normalized()
+		var bitangent := normal.cross(tangent)
+		adjacent.sort_custom(func(a: int, b: int) -> bool:
+			var a_vector: Vector3 = vertices[a] - vertices[a].dot(normal) * normal
+			var b_vector: Vector3 = vertices[b] - vertices[b].dot(normal) * normal
+			return atan2(a_vector.dot(bitangent), a_vector.dot(tangent)) < atan2(b_vector.dot(bitangent), b_vector.dot(tangent))
+		)
+		faces.append(adjacent)
+	return {"vertices": vertices, "faces": faces}
+
+static func _hundred_face_die(radius: float) -> Dictionary:
+	const SEGMENTS := 10
+	const BANDS := 10
+	var vertices: Array[Vector3] = [Vector3.UP * radius]
+	var faces: Array = []
+	for band in range(1, BANDS):
+		var latitude := -PI * 0.5 + PI * float(band) / float(BANDS)
+		var ring_radius := cos(latitude) * radius
+		var y := sin(latitude) * radius
+		for i in range(SEGMENTS):
+			var angle := TAU * float(i) / float(SEGMENTS)
+			vertices.append(Vector3(cos(angle) * ring_radius, y, sin(angle) * ring_radius))
+	vertices.append(Vector3.DOWN * radius)
+
+	var bottom := vertices.size() - 1
+	for i in range(SEGMENTS):
+		var next := (i + 1) % SEGMENTS
+		faces.append([0, 1 + (BANDS - 2) * SEGMENTS + next, 1 + (BANDS - 2) * SEGMENTS + i])
+		faces.append([bottom, 1 + i, 1 + next])
+
+	for band in range(BANDS - 2):
+		for i in range(SEGMENTS):
+			var next := (i + 1) % SEGMENTS
+			var lower := 1 + band * SEGMENTS + i
+			var next_lower := 1 + band * SEGMENTS + next
+			var upper := 1 + (band + 1) * SEGMENTS + i
+			var next_upper := 1 + (band + 1) * SEGMENTS + next
+			faces.append([lower, next_lower, next_upper, upper])
+	return {"vertices": vertices, "faces": faces}
+
+static func _icosahedron(radius: float) -> Dictionary:
+	var phi := (1.0 + sqrt(5.0)) * 0.5
+	var vertices: Array = [
+		Vector3(-1, phi, 0), Vector3(1, phi, 0), Vector3(-1, -phi, 0), Vector3(1, -phi, 0),
+		Vector3(0, -1, phi), Vector3(0, 1, phi), Vector3(0, -1, -phi), Vector3(0, 1, -phi),
+		Vector3(phi, 0, -1), Vector3(phi, 0, 1), Vector3(-phi, 0, -1), Vector3(-phi, 0, 1),
+	]
+	for i in range(vertices.size()):
+		vertices[i] = vertices[i].normalized() * radius
+
+	return {
+		"vertices": vertices,
+		"faces": [
+			[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+			[1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+			[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+			[4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+		],
+	}
+
+static func _face_vertices(vertices: Array, face: Array) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	for index in face:
+		points.append(vertices[index])
+	return points
+
+static func _add_face(surface: SurfaceTool, points: Array[Vector3]) -> void:
+	for i in range(1, points.size() - 1):
+		var a := points[0]
+		var b := points[i]
+		var c := points[i + 1]
+		var center := (a + b + c) / 3.0
+		if (b - a).cross(c - a).dot(center) < 0.0:
+			var swap := b
+			b = c
+			c = swap
+		surface.add_vertex(a)
+		surface.add_vertex(b)
+		surface.add_vertex(c)
+
+===== ./scripts/gui.gd =====
+extends CanvasLayer
+
+signal roll_requested(counts: Dictionary, physics_enabled: bool, audio_enabled: bool)
+signal exit_requested
+
+const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
+const SAVE_PATH := "user://dice_counts.cfg"
+var spinners: Dictionary = {}
+var _status: Label
+var _roll_button: Button
+var _physics: CheckBox
+var _audio: CheckBox
+
+func _ready() -> void:
+	var panel := PanelContainer.new()
+	panel.offset_left = 20
+	panel.offset_top = 20
+	panel.custom_minimum_size = Vector2(280, 0)
+	add_child(panel)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 8)
+	panel.add_child(root)
+
+	var toggle := Button.new()
+	toggle.text = "Hide Dice Roller"
+	toggle.toggle_mode = true
+	toggle.pressed.connect(func() -> void:
+		panel.visible = false
+		_show_panel_button(panel, toggle)
+	)
+	root.add_child(toggle)
+
+	var title := Label.new()
+	title.text = "Dice Roller"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	root.add_child(title)
+
+	for die_type in DIE_TYPES:
+		var row := HBoxContainer.new()
+		var label := Label.new()
+		label.text = die_type
+		label.custom_minimum_size.x = 48
+		row.add_child(label)
+		var spinner := SpinBox.new()
+		spinner.min_value = 0
+		spinner.max_value = 10
+		spinner.value = 1 if die_type == "d6" else 0
+		spinner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spinner.value_changed.connect(_on_selection_changed)
+		spinners[die_type] = spinner
+		row.add_child(spinner)
+		root.add_child(row)
+
+	var toggles := HBoxContainer.new()
+	_physics = CheckBox.new()
+	_physics.text = "Physics"
+	_physics.button_pressed = true
+	toggles.add_child(_physics)
+
+	_audio = CheckBox.new()
+	_audio.text = "Sound"
+	_audio.button_pressed = true
+	toggles.add_child(_audio)
+	root.add_child(toggles)
+
+	var actions := HBoxContainer.new()
+	_roll_button = Button.new()
+	_roll_button.text = "Roll Dice"
+	_roll_button.pressed.connect(_request_roll)
+	actions.add_child(_roll_button)
+
+	var reset := Button.new()
+	reset.text = "Reset"
+	reset.pressed.connect(_reset_counts)
+	actions.add_child(reset)
+
+	var exit := Button.new()
+	exit.text = "Exit"
+	exit.pressed.connect(func() -> void: exit_requested.emit())
+	actions.add_child(exit)
+	root.add_child(actions)
+
+	_status = Label.new()
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.text = "Choose dice and roll."
+	_status.custom_minimum_size = Vector2(240, 80)
+	root.add_child(_status)
+	_load_counts()
+	_on_selection_changed(0.0)
+
+func set_result(dice: Array[Die]) -> void:
+	var summaries := {}
+	var rolls := {}
+	var grand_total := 0
+	for die: Die in dice:
+		summaries[die.die_type] = summaries.get(die.die_type, 0) + die.result
+		if not rolls.has(die.die_type):
+			rolls[die.die_type] = []
+		rolls[die.die_type].append(die.result)
+		grand_total += die.result
+	var lines: Array[String] = []
+	for die_type in DIE_TYPES:
+		if summaries.has(die_type):
+			var displayed_rolls: Array[String] = []
+			for value in rolls[die_type]:
+				displayed_rolls.append(DieMeshFactory.display_value(die_type, value))
+			lines.append("%s: %s = %d" % [die_type, " + ".join(displayed_rolls), summaries[die_type]])
+	lines.append("Grand total: %d" % grand_total)
+	_status.text = "\n".join(lines)
+
+func counts() -> Dictionary:
+	var result := {}
+	for die_type in DIE_TYPES:
+		result[die_type] = int(spinners[die_type].value)
+	return result
+
+func _on_selection_changed(_value: float) -> void:
+	var total := 0
+	for spinner: SpinBox in spinners.values():
+		total += int(spinner.value)
+	_roll_button.disabled = total == 0
+
+func _request_roll() -> void:
+	var selected := counts()
+	_save_counts(selected)
+	roll_requested.emit(selected, _physics.button_pressed, _audio.button_pressed)
+
+func _reset_counts() -> void:
+	for spinner: SpinBox in spinners.values():
+		spinner.value = 0
+
+func _save_counts(selected: Dictionary) -> void:
+	var config := ConfigFile.new()
+	for die_type in DIE_TYPES:
+		config.set_value("dice_counts", die_type, selected[die_type])
+	var error := config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save dice counts to %s: %s" % [SAVE_PATH, error_string(error)])
+
+func _load_counts() -> void:
+	var config := ConfigFile.new()
+	var error := config.load(SAVE_PATH)
+	if error == ERR_FILE_NOT_FOUND:
+		return
+	if error != OK:
+		push_error("Could not load dice counts from %s: %s" % [SAVE_PATH, error_string(error)])
+		return
+	for die_type in DIE_TYPES:
+		spinners[die_type].value = clampi(
+			int(config.get_value("dice_counts", die_type, spinners[die_type].value)),
+			0,
+			10,
+		)
+
+func _show_panel_button(panel: Control, toggle: Button) -> void:
+	var reveal := Button.new()
+	reveal.text = "Show Dice Roller"
+	reveal.position = Vector2(20, 20)
+	add_child(reveal)
+	reveal.pressed.connect(func() -> void:
+		panel.visible = true
+		toggle.button_pressed = false
+		reveal.queue_free()
+	)
+
+===== ./scripts/Main.gd =====
+class_name Main 
+extends Node
+
+# Main game logic for the dice-rolling application
+
+# Reference to all dice in the scene
+@export var dice: Array = []
+
+# Handle die settled event
+func on_die_settled(die: Die) -> void:
+    # Add any logic needed when a die settles
+    pass
+===== ./scripts/old_main.gd =====
+extends Node3D
+
+const UI_SCRIPT := preload("res://scripts/gui.gd")
+const TowerBuilderScript := preload("res://scripts/tower_builder.gd")
+const DIE_SCRIPT := preload("res://scripts/die.gd")
+const PhysicsControllerScript := preload("res://scripts/physics_controller.gd")
+const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
+const TRAY_OFFSET := Vector3(1.5, 0.0, 0.0)
+const TRAY_ROTATION := deg_to_rad(25.0)
+const RAIN_SCREEN_MARGIN := 56.0
+const RAIN_HEIGHT_VARIATION := 2.0
+const ROLL_DURATION := 10.0
+const FALL_RECOVERY_DELAY := 3.0
+
+var _ui: CanvasLayer
+var _dice: Array[Die] = []
+var _physics_controller: PhysicsControllerScript
+var _camera: Camera3D
+var _light: DirectionalLight3D
+var _roll_camera_position := Vector3.ZERO
+var _roll_camera_basis := Basis.IDENTITY
+var _roll_light_energy := 1.4
+var _roll_light_basis := Basis.IDENTITY
+var _finish_timer: Timer
+var _last_counts: Dictionary
+var _last_physics := true
+var _last_audio := true
+var _roll_active := false
+var _fall_times: Dictionary = {}
+
+func _ready() -> void:
+	randomize()
+	_build_environment()
+	var tower := TowerBuilderScript.build(self)
+	tower.position = TRAY_OFFSET
+	tower.rotation.y = TRAY_ROTATION
+
+	_ui = UI_SCRIPT.new()
+	_ui.roll_requested.connect(_roll)
+	_ui.exit_requested.connect(get_tree().quit)
+	add_child(_ui)
+
+	_finish_timer = Timer.new()
+	_finish_timer.one_shot = true
+	_finish_timer.timeout.connect(_finish_roll)
+	add_child(_finish_timer)
+	_physics_controller = PhysicsControllerScript.new()
+	add_child(_physics_controller)
+	_physics_controller.connect("on_die_settled", Callable(self, "_on_physics_controller_die_settled"))
+
+func _physics_process(delta: float) -> void:
+	if _roll_active:
+		_track_fallen_dice(delta)
+
+func _build_environment() -> void:
+	_camera = Camera3D.new()
+	_camera.current = true
+	_camera.look_at_from_position(Vector3(8.0, 15.0, 12.0), TRAY_OFFSET, Vector3.UP)
+	add_child(_camera)
+	_roll_camera_position = _camera.global_position
+	_roll_camera_basis = _camera.global_basis
+
+	_light = DirectionalLight3D.new()
+	_light.rotation_degrees = Vector3(-50, -35, 0)
+	_light.light_energy = _roll_light_energy
+	_light.shadow_enabled = true
+	add_child(_light)
+	_roll_light_basis = _light.global_basis
+
+	var world := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color(0.04, 0.06, 0.09)
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.45, 0.55, 0.68)
+	environment.ambient_light_energy = 0.8
+	world.environment = environment
+	add_child(world)
+
+func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> void:
+	_restore_roll_view()
+	_last_counts = counts.duplicate()
+	_last_physics = physics_enabled
+	_last_audio = audio_enabled
+	_clear_dice()
+	_roll_active = physics_enabled
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_enabled and audio_manager:
+		audio_manager.play_dice_roll()
+
+	var spawn_types: Array[String] = []
+	for die_type: String in DIE_TYPES:
+		for _index in range(int(counts.get(die_type, 0))):
+			spawn_types.append(die_type)
+	spawn_types.shuffle()
+
+	var spawn_slots: Array[Vector2i] = []
+	for row in range(7):
+		for column in range(10):
+			spawn_slots.append(Vector2i(column, row))
+	spawn_slots.shuffle()
+
+	for index in range(spawn_types.size()):
+		var die_type := spawn_types[index]
+		var spawn_slot := spawn_slots[index]
+		var die := DIE_SCRIPT.new()
+		die.configure(die_type, physics_enabled)
+		die.audio_enabled = audio_enabled
+		var spawn_margin := die.size_radius() + 0.25
+		var spawn_position := TRAY_OFFSET + Vector3(
+			clampf(-4.5 + spawn_slot.x, -6.5 + spawn_margin, 6.5 - spawn_margin),
+			0.0,
+			clampf(-3.0 + spawn_slot.y, -5.0 + spawn_margin, 5.0 - spawn_margin),
+		).rotated(Vector3.UP, TRAY_ROTATION)
+		if physics_enabled:
+			spawn_position.y = _screen_top_spawn_height(spawn_position) + randf_range(
+				0.0, RAIN_HEIGHT_VARIATION
+			)
+		else:
+			spawn_position.y = 6.5 + spawn_slot.y * 0.18
+		die.position = spawn_position
+		die.rotation = Vector3(randf(), randf(), randf()) * TAU
+		add_child(die)
+		_dice.append(die)
+		if physics_enabled:
+			_apply_drop_impulses(die)
+		else:
+			die.freeze = true
+			die.reveal()
+
+	_finish_timer.start(ROLL_DURATION if physics_enabled else 0.2)
+
+func _apply_drop_impulses(die: Die) -> void:
+	var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
+	die.apply_impulse(Vector3(
+		randf_range(-1.8, 1.8) + toward_center.x,
+		randf_range(-0.8, 0.15),
+		randf_range(-1.8, 1.8) + toward_center.z,
+	), Vector3.ZERO)
+	die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
+
+func _track_fallen_dice(delta: float) -> void:
+	for die in _dice:
+		if not _fall_times.has(die):
+			var below_tray := die.global_position.y < -TowerBuilderScript.TRAY_THICKNESS - die.size_radius()
+			var off_edge := _is_outside_tray(die) and (die.global_position.y < 0.0 or die.freeze)
+			if not below_tray and not off_edge:
+				continue
+			_fall_times[die] = 0.0
+		_fall_times[die] += delta
+		if _fall_times[die] < FALL_RECOVERY_DELAY:
+			continue
+		_fall_times.erase(die)
+		var spawn_position := TRAY_OFFSET + Vector3(
+			randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0)
+		).rotated(Vector3.UP, TRAY_ROTATION)
+		spawn_position.y = _screen_top_spawn_height(spawn_position) + randf_range(0.0, RAIN_HEIGHT_VARIATION)
+		die.reset_for_drop(spawn_position)
+		_apply_drop_impulses(die)
+		_finish_timer.start(ROLL_DURATION)
+
+func _is_outside_tray(die: Die) -> bool:
+	var local_position := (die.global_position - TRAY_OFFSET).rotated(Vector3.UP, -TRAY_ROTATION)
+	return absf(local_position.x) > TowerBuilderScript.TRAY_SIZE.x * 0.5 \
+		or absf(local_position.z) > TowerBuilderScript.TRAY_SIZE.y * 0.5
+
+func _screen_top_spawn_height(landing_position: Vector3) -> float:
+	var viewport_height := get_viewport().get_visible_rect().size.y
+	var screen_top_ratio := tan(deg_to_rad(_camera.fov * 0.5)) * (
+		1.0 + 2.0 * RAIN_SCREEN_MARGIN / viewport_height
+	)
+	# Solve for the world-space rise that projects just above the camera's top edge.
+	var offset := landing_position - _camera.global_position
+	var camera_up := _camera.global_basis.y
+	var camera_forward := -_camera.global_basis.z
+	var depth := camera_forward.dot(offset)
+	var vertical_offset := camera_up.dot(offset)
+	var height_per_unit := camera_up.y - screen_top_ratio * camera_forward.y
+	return maxf((screen_top_ratio * depth - vertical_offset) / height_per_unit, 0.0)
+
+func _on_physics_controller_die_settled(die: Die) -> void:
+	if not _fall_times.has(die):
+		_fall_times[die] = 0.0
+	_fall_times[die] += 0.1
+	if _fall_times[die] >= FALL_RECOVERY_DELAY:
+		_fall_times.erase(die)
+		_finish_roll()
+
+func _finish_roll() -> void:
+	if _roll_active:
+		_track_fallen_dice(0.0)
+		if not _fall_times.is_empty():
+			return
+		for die in _dice:
+			if _is_outside_tray(die):
+				_finish_timer.start(0.25)
+				return
+	_roll_active = false
+	_arrange_settled_dice()
+	_ui.set_result(_dice)
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if _last_audio and not _dice.is_empty() and audio_manager:
+		audio_manager.play_win()
+
+func _arrange_settled_dice() -> void:
+	_dice.sort_custom(func(a: Die, b: Die) -> bool:
+		if a.die_type != b.die_type:
+			return DIE_TYPES.find(a.die_type) < DIE_TYPES.find(b.die_type)
+		return a.result > b.result
+	)
+	var grouped: Array[Array] = []
+	for die_type in DIE_TYPES:
+		var group: Array = _dice.filter(func(die: Die) -> bool: return die.die_type == die_type)
+		if group.is_empty():
+			continue
+		var die_width: float = group[0].footprint_width()
+		var spacing := die_width + 0.04
+		var max_row_length := mini(10, maxi(1, floori((17.4 + 0.04) / spacing)))
+		for offset in range(0, group.size(), max_row_length):
+			grouped.append(group.slice(offset, mini(offset + max_row_length, group.size())))
+
+	var columns := 1
+	var total_depth := 0.0
+	for group: Array in grouped:
+		columns = maxi(columns, group.size())
+		group[0].settle_flat()
+		group[0].align_to_grid(TRAY_ROTATION)
+		total_depth += group[0].footprint_depth() + 0.08
+
+	var z_cursor := -total_depth * 0.5
+	for row in range(grouped.size()):
+		var group: Array = grouped[row]
+		var die_width: float = group[0].footprint_width()
+		var spacing := die_width + 0.08
+		var start_x := -(group.size() - 1) * spacing * 0.5
+		var row_depth: float = group[0].footprint_depth() + 0.08
+		var row_z := z_cursor + row_depth * 0.5
+		for column in range(group.size()):
+			var die: Die = group[column]
+			die.settle_flat()
+			die.align_to_grid(TRAY_ROTATION)
+			var layout_position := Vector3(
+				start_x + column * spacing,
+				0.0,
+				row_z,
+			).rotated(Vector3.UP, TRAY_ROTATION)
+			die.position.x = TRAY_OFFSET.x + layout_position.x
+			die.position.z = TRAY_OFFSET.z + layout_position.z
+			die.settle_flat()
+		z_cursor += row_depth
+	_frame_result_group()
+
+func _frame_result_group() -> void:
+	var center := TRAY_OFFSET
+	var minimum := Vector3(INF, INF, INF)
+	var maximum := Vector3(-INF, -INF, -INF)
+	for die: Die in _dice:
+		for vertex in die.get_mesh_bounds():
+			var world_vertex := die.to_global(vertex)
+			minimum = minimum.min(world_vertex)
+			maximum = maximum.max(world_vertex)
+	center = (minimum + maximum) * 0.5
+	_camera.look_at_from_position(
+		center + Vector3(0.0, 8.0, 0.0),
+		center + Vector3(0.0, 0.3, 0.0),
+		Vector3.FORWARD.rotated(Vector3.UP, TRAY_ROTATION),
+	)
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	var viewport_size := get_viewport().get_visible_rect().size
+	var aspect_ratio := viewport_size.x / viewport_size.y
+	var group_size := maximum - minimum
+	_camera.size = maxf(group_size.z + 0.5, (group_size.x + 0.5) / aspect_ratio)
+	_light.shadow_enabled = false
+	_light.light_energy = 1.8
+	_light.look_at_from_position(TRAY_OFFSET + Vector3.UP * 12.0, TRAY_OFFSET, Vector3.FORWARD)
+
+func _restore_roll_view() -> void:
+	_camera.global_position = _roll_camera_position
+	_camera.global_basis = _roll_camera_basis
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_light.shadow_enabled = true
+	_light.light_energy = _roll_light_energy
+	_light.global_basis = _roll_light_basis
+
+func _clear_dice() -> void:
+	_finish_timer.stop()
+	_roll_active = false
+	_fall_times.clear()
+	for die in _dice:
+		die.queue_free()
+	_dice.clear()
+
+===== ./scripts/physics_controller.gd =====
+extends Node
+
+# Physics controller for dice simulation
+
+# Reference to the main game logic
+var main_script: Main = get_tree().root.get_node("/scenes/main")
+
+# Physics parameters
+const IMPULSE_STRENGTH: float = 15.0
+const FRICTION: float = 0.8
+const BOUNCE: float = 0.3
+
+# Initialize the physics controller
+func _ready() -> void:
+	# Find the main script reference
+	main_script = get_tree().root.get_node("/scenes/main")
+
+	# Connect signals for physics events
+	connect("physics_process", Callable(self, "_on_physics_process"))
+
+# Handle physics updates
+func _on_physics_process(delta: float) -> void:
+	# Apply physics to all dice
+	for die in main_script.dice:
+		_apply_physics(die, delta)
+
+# Apply physics to a single die
+func _apply_physics(die: Die, delta: float) -> void:
+	# Apply gravity
+	die.apply_gravity(delta)
+
+	# Check for collisions
+	if _check_collision(die):
+		_handle_collision(die)
+
+	# Check if die has settled
+	if _is_settled(die):
+		_settle_die(die)
+
+# Check for collision with the environment
+func _check_collision(die: Die) -> bool:
+	# Simple collision check (can be expanded with proper physics detection)
+	return die.is_on_floor()
+
+# Handle collision response
+func _handle_collision(die: Die) -> void:
+	# Apply impulse to bounce the die
+	var impulse = Vector3.ZERO
+	impulse.y = IMPULSE_STRENGTH * randf()
+	die.apply_impulse(impulse)
+
+	# Adjust friction and bounce parameters
+	die.set_friction(FRICTION)
+	die.set_bounce(BOUNCE)
+
+# Check if the die has settled
+func _is_settled(die: Die) -> bool:
+	# Check if the die has stopped moving
+	return die.is_settled()
+
+# Settle the die in its final position
+func _settle_die(die: Die) -> void:
+	# Freeze the die's movement
+	die.freeze = true
+
+	# Notify the main script that the die has settled
+	main_script.on_die_settled(die)
+
+===== ./scripts/tower_builder.gd =====
+class_name TowerBuilder
+extends RefCounted
+
+const TRAY_THICKNESS := 0.4
+const TRAY_SIZE := Vector2(18.0, 14.0)
+
+static func build(parent: Node3D) -> Node3D:
+	var root := Node3D.new()
+	root.name = "DiceTower"
+	parent.add_child(root)
+	_add_box(root, "Tray", Vector3(TRAY_SIZE.x, TRAY_THICKNESS, TRAY_SIZE.y), Vector3(0, -TRAY_THICKNESS / 2.0, 0), Color(0.08, 0.28, 0.14))
+	_add_box(root, "BackLip", Vector3(18, 1.25, 0.2), Vector3(0, 0.55, -6.9), Color(0.05, 0.18, 0.09))
+	_add_box(root, "LeftLip", Vector3(0.2, 1.25, 13.6), Vector3(-8.9, 0.55, 0), Color(0.05, 0.18, 0.09))
+	_add_box(root, "RightLip", Vector3(0.2, 1.25, 13.6), Vector3(8.9, 0.55, 0), Color(0.05, 0.18, 0.09))
+	_add_box(root, "FrontLip", Vector3(18, 1.25, 0.2), Vector3(0, 0.55, 6.9), Color(0.05, 0.18, 0.09))
+	return root
+
+static func _add_box(
+	parent: Node3D, node_name: String, size: Vector3, position: Vector3, color: Color
+) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = position
+	body.add_to_group("impact_surface")
+	parent.add_child(body)
+
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if color.a < 1.0 else BaseMaterial3D.TRANSPARENCY_DISABLED
+	material.roughness = 0.25
+	mesh_instance.material_override = material
+	body.add_child(mesh_instance)
+
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
+
+===== ./tests/test_d10_geometry.gd =====
+extends SceneTree
+
+const FACTORY := preload("res://scripts/die_mesh_factory.gd")
+const DIE := preload("res://scripts/die.gd")
+const EPSILON := 0.0001
+
+func _initialize() -> void:
+	call_deferred("_run_tests")
+
+func _run_tests() -> void:
+	if not _test_d10_geometry() or not _test_d10_alignment():
+		quit(1)
+		return
+	print("D10 geometry checks passed.")
+	quit()
+
+func _test_d10_geometry() -> bool:
+	var geometry: Dictionary = FACTORY._normalized_geometry("d10", 0.42)
+	var vertices: Array = geometry["vertices"]
+	var faces: Array = geometry["faces"]
+	var markings := FACTORY.face_markings("d10")
+	if faces.size() != 10 or markings.size() != 10:
+		return _fail("Expected ten faces and ten markings.")
+
+	for index in range(faces.size()):
+		var face: Array = faces[index]
+		if face.size() != 4:
+			return _fail("Face %d is not a quadrilateral." % index)
+		var a: Vector3 = vertices[face[0]]
+		var b: Vector3 = vertices[face[1]]
+		var c: Vector3 = vertices[face[2]]
+		var d: Vector3 = vertices[face[3]]
+		var normal := (b - a).cross(c - a).normalized()
+		if normal.dot(a) < 0:
+			normal = -normal
+		if absf(normal.dot(d - a)) > EPSILON:
+			return _fail("Face %d is not planar." % index)
+		for vertex: Vector3 in vertices:
+			if normal.dot(vertex - a) > EPSILON:
+				return _fail("Face %d does not bound a convex die." % index)
+		if normal.dot(markings[index]["normal"]) < 1.0 - EPSILON:
+			return _fail("Face %d has a misaligned marking normal." % index)
+		if markings[index]["value"] != index + 1:
+			return _fail("Face %d has an incorrect value." % index)
+
+	var triangles := FACTORY.create_mesh("d10").get_faces()
+	if triangles.size() != 60:
+		return _fail("Expected twenty rendered triangles.")
+	var edges := {}
+	var edge_directions := {}
+	for index in range(0, triangles.size(), 3):
+		for corner in range(3):
+			var start := _vertex_index(vertices, triangles[index + corner])
+			var end := _vertex_index(vertices, triangles[index + (corner + 1) % 3])
+			if start < 0 or end < 0:
+				return _fail("Rendered triangle uses an unexpected vertex.")
+			var edge := Vector2i(mini(start, end), maxi(start, end))
+			edges[edge] = edges.get(edge, 0) + 1
+			edge_directions[edge] = edge_directions.get(edge, 0) + (1 if start < end else -1)
+	for edge: Vector2i in edges:
+		if edges[edge] != 2 or edge_directions[edge] != 0:
+			return _fail("Rendered edge %s is not shared by two consistently wound triangles." % edge)
+
+	var collision := FACTORY.create_collision("d10")
+	if collision.points.size() != vertices.size():
+		return _fail("Collision geometry does not match the rendered vertices.")
+	for point: Vector3 in collision.points:
+		if _vertex_index(vertices, point) < 0:
+			return _fail("Collision geometry uses an unexpected vertex.")
+	return true
+
+func _test_d10_alignment() -> bool:
+	var die := DIE.new()
+	die.configure("d10", false)
+	root.add_child(die)
+	var markings := FACTORY.face_markings("d10", die.size_radius())
+	for index in range(markings.size()):
+		die.face_index = index
+		die.settle_flat()
+		var up: Vector3 = die.global_basis * markings[index]["normal"]
+		if up.dot(Vector3.UP) < 1.0 - EPSILON:
+			die.free()
+			return _fail("Face %d does not settle facing up." % index)
+	die.free()
+	return true
+
+func _vertex_index(vertices: Array, target: Vector3) -> int:
+	for index in range(vertices.size()):
+		if target.distance_squared_to(vertices[index]) < EPSILON * EPSILON:
+			return index
+	return -1
+
+func _fail(message: String) -> bool:
+	printerr(message)
+	return false
+
+===== ./tests/test_fallen_dice.gd =====
+extends SceneTree
+
+const MAIN_SCENE := preload("res://scenes/main.tscn")
+
+func _initialize() -> void:
+	call_deferred("_run_tests")
+
+func _run_tests() -> void:
+	var main := MAIN_SCENE.instantiate()
+	root.add_child(main)
+	main.set_physics_process(false)
+	main._roll({"d6": 2}, true, false)
+	var first: Die = main._dice[0]
+	var second: Die = main._dice[1]
+	var original_result := first.result
+	var original_face := first.face_index
+	first.freeze = true
+	first.global_position.y = -2.0
+	second.freeze = true
+	second.global_position.y = -2.0
+
+	main._finish_timer.stop()
+	main._finish_roll()
+	if not main._roll_active or main._fall_times.size() != 2:
+		_fail(main, "Roll completed while fallen dice were awaiting recovery.")
+		return
+	main._track_fallen_dice(2.9)
+	if first.global_position.y != -2.0 or main._fall_times.size() != 2:
+		_fail(main, "Dice were recovered before the delay elapsed.")
+		return
+	main._track_fallen_dice(0.1)
+	if not main._fall_times.is_empty() or first.freeze or second.freeze:
+		_fail(main, "Fallen dice were not re-dropped.")
+		return
+	if first.global_position.y <= 6.5 or first.result != original_result or first.face_index != original_face:
+		_fail(main, "Re-drop did not preserve the die and return it above the tray.")
+		return
+	if main._finish_timer.is_stopped() or main._finish_timer.time_left < 9.0:
+		_fail(main, "Re-drop did not give the dice time to settle.")
+		return
+	var spawn_height := first.global_position.y
+	await create_timer(0.3).timeout
+	if first.global_position.y >= spawn_height:
+		_fail(main, "Re-dropped die did not resume falling under physics.")
+		return
+
+	first.freeze = false
+	first.global_position = main.TRAY_OFFSET + Vector3(10.0, 2.0, 0.0).rotated(Vector3.UP, main.TRAY_ROTATION)
+	main._finish_timer.stop()
+	main._finish_roll()
+	if not main._roll_active or main._finish_timer.is_stopped() or not main._fall_times.is_empty():
+		_fail(main, "Roll did not wait for an airborne die outside the tray.")
+		return
+	first.freeze = true
+	first.global_position.y = -2.0
+	main._track_fallen_dice(1.0)
+	main._roll({"d6": 1}, false, false)
+	if not main._fall_times.is_empty() or main._roll_active or not main._dice[0].freeze:
+		_fail(main, "Starting a physics-disabled roll did not clear pending recoveries.")
+		return
+	main._finish_timer.stop()
+	main._finish_roll()
+	if main._roll_active or not main._dice[0].freeze:
+		_fail(main, "Physics-disabled roll did not finish normally.")
+		return
+	main.free()
+	print("Fallen dice recovery checks passed.")
+	quit()
+
+func _fail(main: Node, message: String) -> void:
+	printerr(message)
+	main.free()
+	quit(1)
+
+===== ./tests/test_startup.gd =====
+extends SceneTree
+
+const MAIN_SCENE := preload("res://scenes/main.tscn")
+
+func _initialize() -> void:
+	call_deferred("_run_test")
+
+func _run_test() -> void:
+	var main := MAIN_SCENE.instantiate()
+	root.add_child(main)
+	if main.get_node_or_null("DiceTower/Tray") == null:
+		_fail(main, "Startup scene did not create the dice tray.")
+		return
+	if root.get_camera_3d() == null:
+		_fail(main, "Startup scene did not create a current camera.")
+		return
+	if main._ui == null or main._ui.spinners.size() != 7:
+		_fail(main, "Startup scene did not create the dice selection controls.")
+		return
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var image := root.get_texture().get_image()
+		var background := image.get_pixel(0, 0)
+		var distinct_pixels := 0
+		for y in range(0, image.get_height(), 20):
+			for x in range(0, image.get_width(), 20):
+				if not image.get_pixel(x, y).is_equal_approx(background):
+					distinct_pixels += 1
+		if distinct_pixels < 20:
+			_fail(main, "Startup scene rendered an empty window.")
+			return
+	main.free()
+	print("Startup scene checks passed.")
+	quit()
+
+func _fail(main: Node, message: String) -> void:
+	printerr(message)
+	main.free()
+	quit(1)

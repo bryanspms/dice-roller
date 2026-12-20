@@ -74,9 +74,7 @@ static func face_markings(die_type: String, radius: float = 0.42) -> Array[Dicti
 		})
 	return markings
 
-static func face_value(die_type: String, face_index: int) -> int:
-	if die_type == "d100":
-		return face_index + 1
+static func face_value(_die_type: String, face_index: int) -> int:
 	return face_index + 1
 
 static func display_value(_die_type: String, value: int) -> String:

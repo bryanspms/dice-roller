@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<root>
-  <node type="Node" name="Main">
-    <meta>
-      <script path="res://scripts/Main.gd"/>
-    </meta>
-  </node>
-</root>

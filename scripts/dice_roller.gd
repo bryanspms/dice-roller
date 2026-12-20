@@ -10,6 +10,7 @@ const RAIN_SCREEN_MARGIN := 56.0
 const RAIN_HEIGHT_VARIATION := 2.0
 const ROLL_DURATION := 10.0
 const FALL_RECOVERY_DELAY := 3.0
+const ROW_SPACING := 0.08
 
 var _ui: CanvasLayer
 var _dice: Array[Die] = []
@@ -89,9 +90,11 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 			spawn_types.append(die_type)
 	spawn_types.shuffle()
 
+	var columns := 10
+	var rows := maxi(7, ceili(float(spawn_types.size()) / float(columns)))
 	var spawn_slots: Array[Vector2i] = []
-	for row in range(7):
-		for column in range(10):
+	for row in range(rows):
+		for column in range(columns):
 			spawn_slots.append(Vector2i(column, row))
 	spawn_slots.shuffle()
 
@@ -164,7 +167,6 @@ func _screen_top_spawn_height(landing_position: Vector3) -> float:
 	var screen_top_ratio := tan(deg_to_rad(_camera.fov * 0.5)) * (
 		1.0 + 2.0 * RAIN_SCREEN_MARGIN / viewport_height
 	)
-	# Solve for the world-space rise that projects just above the camera's top edge.
 	var offset := landing_position - _camera.global_position
 	var camera_up := _camera.global_basis.y
 	var camera_forward := -_camera.global_basis.z
@@ -201,8 +203,8 @@ func _arrange_settled_dice() -> void:
 		if group.is_empty():
 			continue
 		var die_width: float = group[0].footprint_width()
-		var spacing := die_width + 0.04
-		var max_row_length := mini(10, maxi(1, floori((17.4 + 0.04) / spacing)))
+		var spacing := die_width + ROW_SPACING
+		var max_row_length := mini(10, maxi(1, floori((17.4 + ROW_SPACING) / spacing)))
 		for offset in range(0, group.size(), max_row_length):
 			grouped.append(group.slice(offset, mini(offset + max_row_length, group.size())))
 
@@ -212,15 +214,15 @@ func _arrange_settled_dice() -> void:
 		columns = maxi(columns, group.size())
 		group[0].settle_flat()
 		group[0].align_to_grid(TRAY_ROTATION)
-		total_depth += group[0].footprint_depth() + 0.08
+		total_depth += group[0].footprint_depth() + ROW_SPACING
 
 	var z_cursor := -total_depth * 0.5
 	for row in range(grouped.size()):
 		var group: Array = grouped[row]
 		var die_width: float = group[0].footprint_width()
-		var spacing := die_width + 0.08
+		var spacing := die_width + ROW_SPACING
 		var start_x := -(group.size() - 1) * spacing * 0.5
-		var row_depth: float = group[0].footprint_depth() + 0.08
+		var row_depth: float = group[0].footprint_depth() + ROW_SPACING
 		var row_z := z_cursor + row_depth * 0.5
 		for column in range(group.size()):
 			var die: Die = group[column]

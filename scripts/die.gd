@@ -11,6 +11,7 @@ var physics_enabled := true
 var _settle_started := 0.0
 var _age := 0.0
 var _mesh: ArrayMesh
+var _face_markings: Array[Dictionary] = []
 var face_index := 0
 var _presented := false
 var _hover_callout: Label3D
@@ -67,7 +68,10 @@ func _ready() -> void:
 	var collision := CollisionShape3D.new()
 	collision.shape = MeshFactory.create_collision(die_type, size_radius())
 	add_child(collision)
+
+	_face_markings = MeshFactory.face_markings(die_type, size_radius())
 	_add_face_markings()
+
 	_hover_callout = Label3D.new()
 	_hover_callout.text = "%s: %s" % [die_type.to_upper(), MeshFactory.display_value(die_type, result)]
 	_hover_callout.font_size = 56
@@ -93,6 +97,7 @@ func configure(type_name: String, can_move: bool) -> void:
 	physics_enabled = can_move
 	face_index = randi_range(0, MeshFactory.sides_for(type_name) - 1)
 	result = MeshFactory.face_value(type_name, face_index)
+	_face_markings.clear()
 
 func reset_for_drop(spawn_position: Vector3) -> void:
 	freeze = true
@@ -110,7 +115,7 @@ func _physics_process(delta: float) -> void:
 	_age += delta
 	if freeze:
 		return
-	_repulse_neighbors()
+	_repulse_neighbors(delta)
 	if linear_velocity.length() < 0.12 and angular_velocity.length() < 0.2 and _age > 0.75:
 		_settle_started += delta
 		if _settle_started >= 1.0:
@@ -118,7 +123,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_settle_started = 0.0
 
-func _repulse_neighbors() -> void:
+func _repulse_neighbors(delta: float) -> void:
 	if _age < 0.25:
 		return
 	for body in get_colliding_bodies():
@@ -128,12 +133,12 @@ func _repulse_neighbors() -> void:
 		away.y = 0.0
 		if away.length_squared() < 0.0001:
 			away = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
-		apply_central_impulse(away.normalized() * 1.8)
+		apply_central_impulse(away.normalized() * (12.0 * delta))
 		apply_torque_impulse(Vector3(
 			randf_range(-2.0, 2.0),
 			randf_range(-3.5, 3.5),
 			randf_range(-2.0, 2.0),
-		))
+		) * delta * 10.0)
 
 func force_settle() -> void:
 	linear_velocity = Vector3.ZERO
@@ -145,12 +150,15 @@ func force_settle() -> void:
 
 func align_to_grid(grid_rotation: float) -> void:
 	_face_result_up()
-	var face: Dictionary = MeshFactory.face_markings(die_type, size_radius())[face_index]
+	var face: Dictionary = _get_face_markings()[face_index]
 	var face_up: Vector3 = global_basis * _face_basis(face.normal).y
 	face_up.y = 0.0
+	if face_up.length_squared() < 0.0001:
+		_raise_above_tray()
+		return
 	face_up = face_up.normalized()
 	var target := Vector3.FORWARD.rotated(Vector3.UP, grid_rotation)
-	var yaw_rotation := Quaternion(face_up, target)
+	var yaw_rotation := _safe_rotation_between(face_up, target, Vector3.UP)
 	global_basis = Basis(yaw_rotation) * global_basis
 	_raise_above_tray()
 
@@ -174,10 +182,24 @@ func _settle() -> void:
 	settled.emit()
 
 func _face_result_up() -> void:
-	var faces := MeshFactory.face_markings(die_type, size_radius())
-	var result_normal: Vector3 = global_basis * faces[face_index].normal
-	var world_rotation := Quaternion(result_normal, Vector3.UP)
+	var result_normal: Vector3 = (global_basis * _get_face_markings()[face_index].normal).normalized()
+	var world_rotation := _safe_rotation_between(result_normal, Vector3.UP, Vector3.RIGHT)
 	global_basis = Basis(world_rotation) * global_basis
+
+func _safe_rotation_between(from: Vector3, to: Vector3, fallback_axis: Vector3) -> Quaternion:
+	var a := from.normalized()
+	var b := to.normalized()
+	var dot := a.dot(b)
+	if dot > 0.9999:
+		return Quaternion.IDENTITY
+	if dot < -0.9999:
+		return Quaternion(fallback_axis.normalized(), PI)
+	return Quaternion(a, b)
+
+func _get_face_markings() -> Array[Dictionary]:
+	if _face_markings.is_empty():
+		_face_markings = MeshFactory.face_markings(die_type, size_radius())
+	return _face_markings
 
 func _raise_above_tray() -> void:
 	const TRAY_TOP := 0.0
@@ -194,7 +216,7 @@ func reveal() -> void:
 	_presented = true
 
 func _add_face_markings() -> void:
-	var faces := MeshFactory.face_markings(die_type, size_radius())
+	var faces := _get_face_markings()
 	for index in range(faces.size()):
 		var face: Dictionary = faces[index]
 		if die_type == "d6":
