@@ -41,7 +41,7 @@ Choose counts from 0–10 and select **Roll Dice**. The selections are saved aft
 ## Structure
 
 - `scenes/main.tscn`: Minimal startup scene.
-- `scripts/main.gd`: Environment, drops, timed roll completion, result layout, camera, and lighting.
+- `scripts/dice_roller.gd`: Environment, drops, timed roll completion, result layout, camera, and lighting.
 - `scripts/gui.gd`: Persisted controls and result totals.
 - `scripts/die.gd`: Die physics and velocity-based settling, result-face alignment, markings, hover callouts, and mesh footprints.
 - `scripts/die_mesh_factory.gd`: Geometry, face values, and collision shapes.
@@ -54,6 +54,7 @@ Choose counts from 0–10 and select **Roll Dice**. The selections are saved aft
 ```bash
 godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
+godot --headless --path . --script tests/test_startup.gd
 godot --headless --path . --script tests/test_d10_geometry.gd
 godot --headless --path . --script tests/test_fallen_dice.gd
 ```

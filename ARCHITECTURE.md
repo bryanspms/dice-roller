@@ -3,7 +3,7 @@
 ## Runtime
 
 - `project.godot` configures Godot 4.8, the Compatibility renderer, and a 1600×1000 resizable viewport.
-- `scenes/main.tscn` instantiates `scripts/main.gd`.
+- `scenes/main.tscn` instantiates `scripts/dice_roller.gd`.
 - All 3D geometry, UI, lighting, and collision resources are created programmatically.
 - Each roll supports at most 10 dice of seven types, for 70 dice total.
 
@@ -14,7 +14,7 @@
 ```mermaid
 flowchart LR
     Player([Player]) --> UI
-    Scene["scenes/main.tscn"] --> Main["scripts/main.gd"]
+    Scene["scenes/main.tscn"] --> Main["scripts/dice_roller.gd"]
     Main -->|creates and connects| UI["scripts/gui.gd"]
     UI -->|roll_requested| Main
     UI -->|loads and saves selections| Config[("user://dice_counts.cfg")]
@@ -73,7 +73,7 @@ sequenceDiagram
 
 ## Modules
 
-- `scripts/main.gd` owns the environment, camera-aware rain spawns over the tray, fallen-die recovery, roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
+- `scripts/dice_roller.gd` owns the environment, camera-aware rain spawns over the tray, fallen-die recovery, roll-completion timer, type-grouped final layout, result-camera framing, and result lighting adjustments.
 - `scripts/die.gd` owns rigid-body physics, collision repulsion, velocity-based settling, final face orientation, result markings, hover callouts, and mesh footprint calculations.
 - `scripts/die_mesh_factory.gd` owns geometry and collision shapes for d4, d6, d8, d10, d12, d20, and the 100-face d100. It also defines standard relative sizes and face-value mapping.
 - `scripts/gui.gd` owns the collapsible dice-count panel, roll/reset/exit actions, toggles, totals, and persistent dice-count storage in `user://dice_counts.cfg`.
