@@ -2,6 +2,10 @@
 
 A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persistent selections, and an organized top-down result view.
 
+![dice roller](dice-roller.jpeg)
+
+---
+
 ## Features
 
 - Up to 10 of each of `d4`, `d6`, `d8`, `d10`, `d12`, `d20`, and `d100`.
