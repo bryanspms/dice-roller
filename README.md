@@ -63,7 +63,8 @@ godot --headless --path . --script tests/test_fallen_dice.gd
 
 ## <span>Help Me Help You</span>
 
-Dice Roller is independently built and maintained, and developing it takes time—especially testing desktop integrations and keeping it reliable across Linux setups and Windows. Your support helps me continue improving the project, fixing issues, and keeping it free and local-first. If Green Man is useful to you, a contribution is greatly appreciated.
+Dice Roller is independently built and maintained, and developing it takes time—especially testing desktop integrations and keeping it reliable across Linux setups and Windows. Your support helps me continue improving the project, fixing issues, and keeping it free and local-first. If Dice Roller 
+is useful to you, a contribution is greatly appreciated.
 
 
 <a href="https://www.buymeacoffee.com/bryanspms" target="_blank">
