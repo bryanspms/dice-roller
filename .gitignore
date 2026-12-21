@@ -6,5 +6,5 @@
 # Export artifacts
 Export/
 build/
-/android/
+/Android/
 /Deployment/
