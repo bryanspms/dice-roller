@@ -1,4 +1,4 @@
-# Godot 4
+# Godot 4+ specific ignores
 .godot/
 .import/
 *.tmp
@@ -6,3 +6,5 @@
 # Export artifacts
 Export/
 build/
+/android/
+/Deployment/
