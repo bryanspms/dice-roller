@@ -15,6 +15,8 @@ var _face_markings: Array[Dictionary] = []
 var face_index := 0
 var _presented := false
 var _hover_callout: Label3D
+var dice_color := Color(0.74, 0.08, 0.12)
+var markings_color := Color.BLACK
 
 func size_radius() -> float:
 	return MeshFactory.standard_radius(die_type)
@@ -60,7 +62,7 @@ func _ready() -> void:
 	_mesh = MeshFactory.create_mesh(die_type, size_radius())
 	mesh_instance.mesh = _mesh
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.74, 0.08, 0.12)
+	material.albedo_color = dice_color
 	material.roughness = 0.42
 	mesh_instance.material_override = material
 	add_child(mesh_instance)
@@ -74,7 +76,7 @@ func _ready() -> void:
 
 	_hover_callout = Label3D.new()
 	_hover_callout.text = "%s: %s" % [die_type.to_upper(), MeshFactory.display_value(die_type, result)]
-	_hover_callout.font_size = 56
+	_hover_callout.font_size = 28
 	_hover_callout.pixel_size = 0.005
 	_hover_callout.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_hover_callout.fixed_size = true
@@ -92,9 +94,16 @@ func _ready() -> void:
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
 
-func configure(type_name: String, can_move: bool) -> void:
+func configure(
+	type_name: String,
+	can_move: bool,
+	paint_color: Color = Color(0.74, 0.08, 0.12),
+	ink_color: Color = Color.BLACK,
+) -> void:
 	die_type = type_name
 	physics_enabled = can_move
+	dice_color = paint_color
+	markings_color = ink_color
 	face_index = randi_range(0, MeshFactory.sides_for(type_name) - 1)
 	result = MeshFactory.face_value(type_name, face_index)
 	_face_markings.clear()
@@ -116,7 +125,10 @@ func _physics_process(delta: float) -> void:
 	if freeze:
 		return
 	_repulse_neighbors(delta)
-	if linear_velocity.length() < 0.12 and angular_velocity.length() < 0.2 and _age > 0.75:
+	if linear_velocity.length() < 0.12 \
+			and angular_velocity.length() < 0.2 \
+			and _age > 0.75 \
+			and not _is_touching_other_die():
 		_settle_started += delta
 		if _settle_started >= 1.0:
 			_settle()
@@ -127,18 +139,24 @@ func _repulse_neighbors(delta: float) -> void:
 	if _age < 0.25:
 		return
 	for body in get_colliding_bodies():
-		if not body is Die or body.freeze:
+		if not body is Die:
 			continue
 		var away: Vector3 = global_position - body.global_position
 		away.y = 0.0
 		if away.length_squared() < 0.0001:
 			away = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
-		apply_central_impulse(away.normalized() * (12.0 * delta))
+		apply_central_impulse(away.normalized() * (48.0 * delta))
 		apply_torque_impulse(Vector3(
 			randf_range(-2.0, 2.0),
 			randf_range(-3.5, 3.5),
 			randf_range(-2.0, 2.0),
 		) * delta * 10.0)
+
+func _is_touching_other_die() -> bool:
+	for body in get_colliding_bodies():
+		if body is Die:
+			return true
+	return false
 
 func force_settle() -> void:
 	linear_velocity = Vector3.ZERO
@@ -246,7 +264,7 @@ func _add_value_ring(center: Vector3, normal: Vector3) -> void:
 	mesh.surface_end()
 	line.mesh = mesh
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color.BLACK
+	material.albedo_color = markings_color
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	line.material_override = material
 	add_child(line)
@@ -256,9 +274,9 @@ func _add_number(value: int, center: Vector3, normal: Vector3) -> void:
 	label.text = MeshFactory.display_value(die_type, value)
 	label.font_size = 32
 	label.pixel_size = 0.0042
-	label.modulate = Color.BLACK
+	label.modulate = markings_color
 	label.outline_size = 2
-	label.outline_modulate = Color(0.15, 0.01, 0.02)
+	label.outline_modulate = markings_color.darkened(0.65)
 	label.no_depth_test = false
 	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	label.position = center + normal * 0.012
@@ -279,7 +297,7 @@ func _add_pips(value: int, center: Vector3, normal: Vector3) -> void:
 	}
 	var face_basis := _face_basis(normal)
 	var pip_material := StandardMaterial3D.new()
-	pip_material.albedo_color = Color.BLACK
+	pip_material.albedo_color = markings_color
 	pip_material.roughness = 0.6
 	for offset: Vector2 in PIP_LAYOUTS[value]:
 		var pip := MeshInstance3D.new()

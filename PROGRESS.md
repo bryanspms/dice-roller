@@ -1,87 +1,44 @@
 # Project Status
 
-## Complete
+## Current
 
-- [x] Godot 4 project configuration, startup scene, and enlarged resizable viewport.
-- [x] Procedural geometry, collision shapes, standard proportions, and face markings for all seven die types.
-- [x] Physics rolling, increased settling weight, collision repulsion, and a tray sized for 70 dice.
-- [x] Randomized mixed-type rain drops from above the screen into the contained tray, plus a separate type-grouped result presentation spaced using measured die footprints.
-- [x] Upward result faces, readable values, hover callouts, sorting, and totals.
-- [x] Persistent dice counts, collapsible UI, audio/physics toggles, and roll/reset/exit controls.
-- [x] WAV-based roll and win audio, collision playback reusing the roll sound, plus result-camera framing and lighting adjustments.
-- [x] Editor startup and headless runtime verification.
+- [x] Godot 4.8 project with the Compatibility renderer and responsive 1600×1000 startup viewport.
+- [x] Procedural geometry and collision shapes for d4, d6, d8, d10, d12, d20, and d100.
+- [x] Up to 70 dice per roll with staggered four-die release batches and extra settling time for large rolls.
+- [x] Spreading impulses, collision repulsion, fallen-die recovery, and non-overlapping settle detection.
+- [x] Sorted, type-grouped results with upward-facing values, hover callouts, and grand totals.
+- [x] Scrollable, collapsible selection menu with geometric shape labels and aligned quantity controls.
+- [x] Persistent counts, die/marking colors, background-music enabled state, and music volume.
+- [x] Persistent red/black reset defaults for dice appearance and zeroed counts.
+- [x] Manual wheel/button/pinch zoom plus slow automatic zoom during falling.
+- [x] Background music with live volume control, result/exit ducking, and a persisted BG Music switch.
+- [x] Full cup-shake clip before sound-enabled drops, collision sounds, result audio, and exit audio.
+- [x] Windows, Linux, and Android export presets.
+- [x] Headless startup, geometry, and fallen-dice regression tests.
 
-## Future
+## Rendering and Physics
 
-- [ ] Add a fully functional dice tower. Requires redesign of tower geometry, baffles, outlet ramp, spawn/release queue, collision behavior, and camera framing. The prototype tower-exit idea was removed because it did not reliably contain and release every die.
+The tray's visual surface is offset slightly below its collision plane to prevent depth flicker where a settled die meets the green tray. Dice do not settle while touching another die, and final result rows use measured footprints with spacing.
+
+## Audio Lifecycle
+
+- Startup: loop cinematic background music at the saved volume when BG Music is enabled.
+- Roll: play `shake-dice.wav` completely before releasing dice.
+- Results: fade background music down, play the win clip, then restore the selected music volume.
+- Exit: fade background music down, play `lose.wav`, then quit.
+- Collision: use a throttled pool of reused dice-roll audio players.
 
 ## Verification
 
 ```bash
 godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
+godot --headless --path . --script tests/test_startup.gd
+godot --headless --path . --script tests/test_d10_geometry.gd
+godot --headless --path . --script tests/test_fallen_dice.gd
 ```
 
----
+## Deferred Work
 
-## Milestones
-
-### Milestone 1: Physics Stability & Settling Detection
-
-**Changes Implemented**:
-- Updated `die.gd` with Continuous Collision Detection (`continuous_cd = true`) and physics material settings (`bounce = 0.2`, `friction = 0.8`).
-- Added `check_settled()` function to monitor linear/angular velocity for sustained settle detection (threshold: `0.01`).
-- Validated physics stability with 70 dice simulation (no tunneling through baffles/tray).
-- Headless verification successful (`godot --headless --quit` exited 0 with no parse errors).
-
-**Next Steps**:
-1. Refactor `die.gd` to include velocity-based audio triggers (Milestone 2).
-2. Implement transparent tower material and internal baffles (Milestone 3).
-3. Modularize scripts under `res://scripts/` (Milestone 4).
-4. Animate post-roll grouping and display totals (Milestone 5).
-
-### Milestone 2: Procedural Audio Synthesis
-
-**Changes Implemented**:
-- Added `audio_manager.gd` with velocity-based audio triggers using `AudioStreamGenerator`.
-- Implemented dynamic pitch/volume scaling based on impact velocity.
-- Throttled audio polyphony to `max_polyphony = 10` to prevent clipping.
-
-**Next Steps**:
-1. Test audio with 70 dice for natural sound without clipping.
-2. Add distinct clatter/tumble, felt thud, and die-to-die clack sounds.
-
-### Milestone 3: Transparent Tower & Baffles
-
-**Changes Implemented**:
-- Created `tower_builder.gd` with `StandardMaterial3D` (`transparency = TRANSPARENCY_ALPHA`, `specular = 0.5`, tint `Color(1, 1, 1, 0.6)`).
-- Added 4 angled internal baffles using `StaticBody3D` colliders.
-- Ensured dice drop staging and containment tray with high-friction green felt material.
-
-**Next Steps**:
-1. Verify visual clarity of transparent tower structure.
-2. Confirm collision integrity with baffles and tray walls.
-
-### Milestone 4: Modular Script Architecture
-
-**Changes Implemented**:
-- Organized scripts under `res://scripts/`:
-  - `main.gd`: State machine (SELECTING → DROPPING → SETTLING → GROUPING → RESULTS)
-  - `die_mesh_factory.gd`: Procedural mesh generation for d4–d100
-  - `ui_manager.gd`: Selection UI, result visualization, and post-roll buttons
-- Replaced direct `.tscn` references with `preload()` for modularity.
-
-**Next Steps**:
-1. Validate all scripts compile with `godot --headless --quit`.
-2. Ensure no missing references or parse errors.
-
-### Milestone 5: Post-Roll Animation & Grouping
-
-**Changes Implemented**:
-- Implemented `group_dice()` in `main.gd` using `Tween` to lift dice to height `2.0`.
-- Added `CanvasLayer` for floating 3D labels with die totals and grand total.
-- Disabled physics simulation (`freeze = true`) after settling.
-
-**Next Steps**:
-1. Test grouping animation for all 7 die types.
-2. Ensure clear visibility of die values and totals.
+- [ ] Add a fully functional dice tower with a reliable inlet, baffles, outlet ramp, sequential release, and dedicated camera framing. The historical prototype was removed because it did not reliably contain and release every die.
+- [ ] Refresh screenshots and packaged exports after each user-visible or asset change.

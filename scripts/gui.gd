@@ -1,35 +1,78 @@
 extends CanvasLayer
 
-signal roll_requested(counts: Dictionary, physics_enabled: bool, audio_enabled: bool)
+signal roll_requested(
+	counts: Dictionary,
+	physics_enabled: bool,
+	audio_enabled: bool,
+	dice_color: Color,
+	markings_color: Color,
+)
+signal zoom_requested(direction: float)
 signal exit_requested
 
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
+const DIE_SHAPES := {
+	"d4": "Tetrahedron",
+	"d6": "Cube",
+	"d8": "Octahedron",
+	"d10": "Pentagonal trapezohedron",
+	"d12": "Dodecahedron",
+	"d20": "Icosahedron",
+	"d100": "Zocchihedron",
+}
 const SAVE_PATH := "user://dice_counts.cfg"
+const DEFAULT_DICE_COLOR := Color(0.74, 0.08, 0.12)
+const DEFAULT_MARKINGS_COLOR := Color.BLACK
+const DEFAULT_MUSIC_VOLUME := 0.5
 var spinners: Dictionary = {}
 var _status: Label
 var _roll_button: Button
 var _physics: CheckBox
 var _audio: CheckBox
+var _background_music: CheckBox
+var dice_color: ColorPickerButton
+var markings_color: ColorPickerButton
+var music_volume: HSlider
 
 func _ready() -> void:
 	var panel := PanelContainer.new()
 	panel.offset_left = 20
 	panel.offset_top = 20
-	panel.custom_minimum_size = Vector2(280, 0)
 	add_child(panel)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 8)
-	panel.add_child(root)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(root)
 
+	var header := HBoxContainer.new()
 	var toggle := Button.new()
 	toggle.text = "Hide Dice Roller"
 	toggle.toggle_mode = true
+	toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toggle.pressed.connect(func() -> void:
 		panel.visible = false
 		_show_panel_button(panel, toggle)
 	)
-	root.add_child(toggle)
+	header.add_child(toggle)
+
+	var exit := Button.new()
+	exit.icon = load("res://assets/icons/exit_door.svg")
+	exit.expand_icon = true
+	exit.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	exit.custom_minimum_size = Vector2(36, 36)
+	exit.tooltip_text = "Exit"
+	exit.focus_mode = Control.FOCUS_ALL
+	exit.pressed.connect(func() -> void: exit_requested.emit())
+	header.add_child(exit)
+	root.add_child(header)
 
 	var title := Label.new()
 	title.text = "Dice Roller"
@@ -40,14 +83,22 @@ func _ready() -> void:
 	for die_type in DIE_TYPES:
 		var row := HBoxContainer.new()
 		var label := Label.new()
-		label.text = die_type
-		label.custom_minimum_size.x = 48
+		label.text = "%s (%s)" % [die_type, DIE_SHAPES[die_type]]
+		label.custom_minimum_size.x = 195
+		label.custom_maximum_size.x = 195
+		label.add_theme_font_size_override("font_size", 12)
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		row.add_child(label)
+		var spinner_spacer := Control.new()
+		spinner_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(spinner_spacer)
 		var spinner := SpinBox.new()
 		spinner.min_value = 0
 		spinner.max_value = 10
 		spinner.value = 1 if die_type == "d6" else 0
-		spinner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spinner.custom_minimum_size.x = 76
+		spinner.custom_maximum_size.x = 76
+		spinner.size_flags_horizontal = Control.SIZE_SHRINK_END
 		spinner.value_changed.connect(_on_selection_changed)
 		spinners[die_type] = spinner
 		row.add_child(spinner)
@@ -63,31 +114,105 @@ func _ready() -> void:
 	_audio.text = "Sound"
 	_audio.button_pressed = true
 	toggles.add_child(_audio)
+
+	_background_music = CheckBox.new()
+	_background_music.text = "BG Music"
+	_background_music.button_pressed = true
+	_background_music.toggled.connect(_set_background_music_enabled)
+
+	var reset_spacer := Control.new()
+	reset_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toggles.add_child(reset_spacer)
+
+	var reset := Button.new()
+	reset.icon = load("res://assets/icons/reset_refresh.svg")
+	reset.expand_icon = true
+	reset.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reset.custom_minimum_size = Vector2(44, 40)
+	reset.tooltip_text = "Reset"
+	reset.focus_mode = Control.FOCUS_ALL
+	reset.pressed.connect(_reset_counts)
+	toggles.add_child(reset)
 	root.add_child(toggles)
+
+	var music_row := HBoxContainer.new()
+	music_row.custom_minimum_size.y = 36
+	_background_music.custom_minimum_size.x = 110
+	_background_music.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	music_row.add_child(_background_music)
+	music_volume = HSlider.new()
+	music_volume.min_value = 0.0
+	music_volume.max_value = 100.0
+	music_volume.step = 1.0
+	music_volume.value = DEFAULT_MUSIC_VOLUME * 100.0
+	music_volume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	music_volume.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	music_volume.value_changed.connect(_set_music_volume)
+	music_row.add_child(music_volume)
+	root.add_child(music_row)
+
+	var color_title := Label.new()
+	color_title.text = "Dice Colors"
+	color_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(color_title)
+
+	dice_color = _add_color_picker(root, "Dice", DEFAULT_DICE_COLOR)
+	markings_color = _add_color_picker(root, "Pips / Font", DEFAULT_MARKINGS_COLOR)
+
+	var zoom := HBoxContainer.new()
+	zoom.alignment = BoxContainer.ALIGNMENT_CENTER
+	var zoom_out := Button.new()
+	zoom_out.text = ""
+	zoom_out.icon = load("res://assets/icons/zoom_out.svg")
+	zoom_out.expand_icon = true
+	zoom_out.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_out.custom_minimum_size = Vector2(44, 40)
+	zoom_out.focus_mode = Control.FOCUS_ALL
+	zoom_out.tooltip_text = "Zoom out (mouse wheel down or pinch inward)"
+	zoom_out.pressed.connect(func() -> void: zoom_requested.emit(-1.0))
+	zoom.add_child(zoom_out)
+
+	var zoom_label := Label.new()
+	zoom_label.text = "Camera"
+	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zoom.add_child(zoom_label)
+
+	var zoom_in := Button.new()
+	zoom_in.text = ""
+	zoom_in.icon = load("res://assets/icons/zoom_in.svg")
+	zoom_in.expand_icon = true
+	zoom_in.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_in.custom_minimum_size = Vector2(44, 40)
+	zoom_in.focus_mode = Control.FOCUS_ALL
+	zoom_in.tooltip_text = "Zoom in (mouse wheel up or pinch outward)"
+	zoom_in.pressed.connect(func() -> void: zoom_requested.emit(1.0))
+	zoom.add_child(zoom_in)
+	root.add_child(zoom)
 
 	var actions := HBoxContainer.new()
 	_roll_button = Button.new()
 	_roll_button.text = "Roll Dice"
+	_roll_button.icon = load("res://assets/icons/roll_dice.svg")
+	_roll_button.expand_icon = true
+	_roll_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_roll_button.custom_minimum_size = Vector2(130, 40)
+	_roll_button.add_theme_constant_override("icon_max_width", 32)
 	_roll_button.pressed.connect(_request_roll)
 	actions.add_child(_roll_button)
 
-	var reset := Button.new()
-	reset.text = "Reset"
-	reset.pressed.connect(_reset_counts)
-	actions.add_child(reset)
-
-	var exit := Button.new()
-	exit.text = "Exit"
-	exit.pressed.connect(func() -> void: exit_requested.emit())
-	actions.add_child(exit)
 	root.add_child(actions)
 
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.text = "Choose dice and roll."
 	_status.custom_minimum_size = Vector2(240, 80)
+	_status.add_theme_font_size_override("font_size", 12)
+	_status.add_theme_color_override("font_color", Color(1.0, 0.88, 0.15))
 	root.add_child(_status)
-	_load_counts()
+	_resize_menu_panel(panel)
+	get_viewport().size_changed.connect(func() -> void: _resize_menu_panel(panel))
+	_load_preferences()
 	_on_selection_changed(0.0)
 
 func set_result(dice: Array[Die]) -> void:
@@ -125,21 +250,73 @@ func _on_selection_changed(_value: float) -> void:
 func _request_roll() -> void:
 	var selected := counts()
 	_save_counts(selected)
-	roll_requested.emit(selected, _physics.button_pressed, _audio.button_pressed)
+	roll_requested.emit(
+		selected,
+		_physics.button_pressed,
+		_audio.button_pressed,
+		dice_color.color,
+		markings_color.color,
+	)
 
 func _reset_counts() -> void:
 	for spinner: SpinBox in spinners.values():
 		spinner.value = 0
+	dice_color.color = DEFAULT_DICE_COLOR
+	markings_color.color = DEFAULT_MARKINGS_COLOR
+	_save_colors(DEFAULT_DICE_COLOR)
+
+func _set_music_volume(value: float) -> void:
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager:
+		audio_manager.set_music_volume(value / 100.0)
+	var config := ConfigFile.new()
+	config.load(SAVE_PATH)
+	config.set_value("audio", "music_volume", value / 100.0)
+	var error := config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save music volume to %s: %s" % [SAVE_PATH, error_string(error)])
+
+func _set_background_music_enabled(enabled: bool) -> void:
+	music_volume.editable = enabled
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager:
+		audio_manager.set_music_enabled(enabled)
+	var config := ConfigFile.new()
+	config.load(SAVE_PATH)
+	config.set_value("audio", "music_enabled", enabled)
+	var error := config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save music setting to %s: %s" % [SAVE_PATH, error_string(error)])
+
+func _resize_menu_panel(panel: Control) -> void:
+	var available_size := get_viewport().get_visible_rect().size - Vector2(40, 40)
+	var panel_size := Vector2(
+		minf(340.0, available_size.x),
+		maxf(1.0, available_size.y),
+	)
+	panel.custom_minimum_size = panel_size
+	panel.custom_maximum_size = panel_size
+	panel.size = panel_size
 
 func _save_counts(selected: Dictionary) -> void:
 	var config := ConfigFile.new()
+	config.load(SAVE_PATH)
 	for die_type in DIE_TYPES:
 		config.set_value("dice_counts", die_type, selected[die_type])
 	var error := config.save(SAVE_PATH)
 	if error != OK:
 		push_error("Could not save dice counts to %s: %s" % [SAVE_PATH, error_string(error)])
 
-func _load_counts() -> void:
+func _save_colors(_unused: Color) -> void:
+	var config := ConfigFile.new()
+	config.load(SAVE_PATH)
+	config.set_value("appearance", "dice_color", dice_color.color)
+	config.set_value("appearance", "markings_color", markings_color.color)
+	var error := config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save dice colors to %s: %s" % [SAVE_PATH, error_string(error)])
+
+func _load_preferences() -> void:
 	var config := ConfigFile.new()
 	var error := config.load(SAVE_PATH)
 	if error == ERR_FILE_NOT_FOUND:
@@ -153,6 +330,40 @@ func _load_counts() -> void:
 			0,
 			10,
 		)
+	var saved_dice_color: Variant = config.get_value(
+		"appearance", "dice_color", DEFAULT_DICE_COLOR
+	)
+	var saved_markings_color: Variant = config.get_value(
+		"appearance", "markings_color", DEFAULT_MARKINGS_COLOR
+	)
+	if saved_dice_color is Color:
+		dice_color.color = saved_dice_color
+	if saved_markings_color is Color:
+		markings_color.color = saved_markings_color
+	music_volume.value = clampf(
+		float(config.get_value("audio", "music_volume", DEFAULT_MUSIC_VOLUME)),
+		0.0,
+		1.0,
+	) * 100.0
+	_set_music_volume(music_volume.value)
+	_background_music.button_pressed = bool(config.get_value("audio", "music_enabled", true))
+	_set_background_music_enabled(_background_music.button_pressed)
+
+func _add_color_picker(parent: Control, label_text: String, default: Color) -> ColorPickerButton:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size.x = 110
+	row.add_child(label)
+	var picker := ColorPickerButton.new()
+	picker.color = default
+	picker.edit_alpha = false
+	picker.custom_minimum_size = Vector2(100, 28)
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.color_changed.connect(_save_colors)
+	row.add_child(picker)
+	parent.add_child(row)
+	return picker
 
 func _show_panel_button(panel: Control, toggle: Button) -> void:
 	var reveal := Button.new()

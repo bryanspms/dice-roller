@@ -10,7 +10,18 @@ const RAIN_SCREEN_MARGIN := 56.0
 const RAIN_HEIGHT_VARIATION := 2.0
 const ROLL_DURATION := 10.0
 const FALL_RECOVERY_DELAY := 3.0
-const ROW_SPACING := 0.08
+const ROW_SPACING := 0.18
+const DROP_BATCH_SIZE := 4
+const DROP_BATCH_INTERVAL := 0.35
+const DROP_SPREAD_IMPULSE := 3.2
+const ZOOM_STEP := 0.12
+const MIN_ROLL_FOV := 35.0
+const MAX_ROLL_FOV := 75.0
+const AUTO_ZOOM_TARGET_FOV := 58.0
+const AUTO_ZOOM_DEGREES_PER_SECOND := 1.8
+const MIN_RESULT_SIZE := 3.0
+const MAX_RESULT_SIZE := 40.0
+const RESULT_ZOOM_FACTOR := 0.1
 
 var _ui: CanvasLayer
 var _dice: Array[Die] = []
@@ -18,14 +29,19 @@ var _camera: Camera3D
 var _light: DirectionalLight3D
 var _roll_camera_position := Vector3.ZERO
 var _roll_camera_basis := Basis.IDENTITY
+var _roll_camera_fov := 75.0
 var _roll_light_energy := 1.4
 var _roll_light_basis := Basis.IDENTITY
 var _finish_timer: Timer
+var _drop_timer: Timer
 var _last_counts: Dictionary
 var _last_physics := true
 var _last_audio := true
 var _roll_active := false
+var _auto_zoom_active := false
+var _roll_request_id := 0
 var _fall_times: Dictionary = {}
+var _pending_drops: Array[Die] = []
 
 func _ready() -> void:
 	randomize()
@@ -36,7 +52,8 @@ func _ready() -> void:
 
 	_ui = UI_SCRIPT.new()
 	_ui.roll_requested.connect(_roll)
-	_ui.exit_requested.connect(get_tree().quit)
+	_ui.zoom_requested.connect(_zoom_camera)
+	_ui.exit_requested.connect(_exit)
 	add_child(_ui)
 
 	_finish_timer = Timer.new()
@@ -44,9 +61,35 @@ func _ready() -> void:
 	_finish_timer.timeout.connect(_finish_roll)
 	add_child(_finish_timer)
 
+	_drop_timer = Timer.new()
+	_drop_timer.one_shot = true
+	_drop_timer.timeout.connect(_release_drop_batch)
+	add_child(_drop_timer)
+
 func _physics_process(delta: float) -> void:
 	if _roll_active:
 		_track_fallen_dice(delta)
+		_update_auto_zoom(delta)
+
+func _exit() -> void:
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager:
+		await audio_manager.play_exit_sequence()
+	get_tree().quit()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var mouse_event := event as InputEventMouseButton
+		if mouse_event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom_camera(1.0)
+			get_viewport().set_input_as_handled()
+		elif mouse_event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom_camera(-1.0)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMagnifyGesture:
+		var magnify_event := event as InputEventMagnifyGesture
+		_zoom_camera((magnify_event.factor - 1.0) / ZOOM_STEP)
+		get_viewport().set_input_as_handled()
 
 func _build_environment() -> void:
 	_camera = Camera3D.new()
@@ -55,6 +98,7 @@ func _build_environment() -> void:
 	add_child(_camera)
 	_roll_camera_position = _camera.global_position
 	_roll_camera_basis = _camera.global_basis
+	_roll_camera_fov = _camera.fov
 
 	_light = DirectionalLight3D.new()
 	_light.rotation_degrees = Vector3(-50, -35, 0)
@@ -73,16 +117,29 @@ func _build_environment() -> void:
 	world.environment = environment
 	add_child(world)
 
-func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> void:
+func _roll(
+	counts: Dictionary,
+	physics_enabled: bool,
+	audio_enabled: bool,
+	dice_color: Color = Color(0.74, 0.08, 0.12),
+	markings_color: Color = Color.BLACK,
+) -> void:
+	_roll_request_id += 1
+	var request_id := _roll_request_id
 	_restore_roll_view()
 	_last_counts = counts.duplicate()
 	_last_physics = physics_enabled
 	_last_audio = audio_enabled
 	_clear_dice()
-	_roll_active = physics_enabled
 	var audio_manager := get_node_or_null("/root/AudioManager")
 	if audio_enabled and audio_manager:
 		audio_manager.play_dice_roll()
+		await audio_manager.shake_finished
+		if request_id != _roll_request_id:
+			return
+
+	_roll_active = physics_enabled
+	_auto_zoom_active = physics_enabled
 
 	var spawn_types: Array[String] = []
 	for die_type: String in DIE_TYPES:
@@ -102,7 +159,7 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 		var die_type := spawn_types[index]
 		var spawn_slot := spawn_slots[index]
 		var die := DIE_SCRIPT.new()
-		die.configure(die_type, physics_enabled)
+		die.configure(die_type, physics_enabled, dice_color, markings_color)
 		die.audio_enabled = audio_enabled
 		var spawn_margin := die.size_radius() + 0.25
 		var spawn_position := TRAY_OFFSET + Vector3(
@@ -118,24 +175,44 @@ func _roll(counts: Dictionary, physics_enabled: bool, audio_enabled: bool) -> vo
 			spawn_position.y = 6.5 + spawn_slot.y * 0.18
 		die.position = spawn_position
 		die.rotation = Vector3(randf(), randf(), randf()) * TAU
+		if physics_enabled and index >= DROP_BATCH_SIZE:
+			die.freeze = true
 		add_child(die)
 		_dice.append(die)
 		if physics_enabled:
-			_apply_drop_impulses(die)
+			if index < DROP_BATCH_SIZE:
+				_apply_drop_impulses(die)
+			else:
+				_pending_drops.append(die)
 		else:
 			die.freeze = true
 			die.reveal()
 
-	_finish_timer.start(ROLL_DURATION if physics_enabled else 0.2)
+	if physics_enabled and not _pending_drops.is_empty():
+		_drop_timer.start(DROP_BATCH_INTERVAL)
+	_finish_timer.start(_roll_duration(spawn_types.size(), physics_enabled))
+
+func _roll_duration(die_count: int, physics_enabled: bool) -> float:
+	if not physics_enabled:
+		return 0.2
+	var later_batch_count := maxi(0, ceili(float(die_count) / DROP_BATCH_SIZE) - 1)
+	return ROLL_DURATION + later_batch_count * DROP_BATCH_INTERVAL
 
 func _apply_drop_impulses(die: Die) -> void:
-	var toward_center := (TRAY_OFFSET - die.global_position) * 0.28
 	die.apply_impulse(Vector3(
-		randf_range(-1.8, 1.8) + toward_center.x,
+		randf_range(-DROP_SPREAD_IMPULSE, DROP_SPREAD_IMPULSE),
 		randf_range(-0.8, 0.15),
-		randf_range(-1.8, 1.8) + toward_center.z,
+		randf_range(-DROP_SPREAD_IMPULSE, DROP_SPREAD_IMPULSE),
 	), Vector3.ZERO)
 	die.apply_torque_impulse(Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0)))
+
+func _release_drop_batch() -> void:
+	for _index in range(mini(DROP_BATCH_SIZE, _pending_drops.size())):
+		var die: Die = _pending_drops.pop_front()
+		die.freeze = false
+		_apply_drop_impulses(die)
+	if not _pending_drops.is_empty():
+		_drop_timer.start(DROP_BATCH_INTERVAL)
 
 func _track_fallen_dice(delta: float) -> void:
 	for die in _dice:
@@ -185,6 +262,7 @@ func _finish_roll() -> void:
 				_finish_timer.start(0.25)
 				return
 	_roll_active = false
+	_auto_zoom_active = false
 	_arrange_settled_dice()
 	_ui.set_result(_dice)
 	var audio_manager := get_node_or_null("/root/AudioManager")
@@ -264,17 +342,51 @@ func _frame_result_group() -> void:
 	_light.look_at_from_position(TRAY_OFFSET + Vector3.UP * 12.0, TRAY_OFFSET, Vector3.FORWARD)
 
 func _restore_roll_view() -> void:
+	_auto_zoom_active = false
 	_camera.global_position = _roll_camera_position
 	_camera.global_basis = _roll_camera_basis
 	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_camera.fov = _roll_camera_fov
 	_light.shadow_enabled = true
 	_light.light_energy = _roll_light_energy
 	_light.global_basis = _roll_light_basis
 
+func _zoom_camera(direction: float) -> void:
+	if is_zero_approx(direction):
+		return
+	_auto_zoom_active = false
+	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		var scale := 1.0 / (1.0 + absf(direction) * RESULT_ZOOM_FACTOR)
+		_camera.size = clampf(
+			_camera.size * (scale if direction > 0.0 else 1.0 / scale),
+			MIN_RESULT_SIZE,
+			MAX_RESULT_SIZE,
+		)
+	else:
+		_camera.fov = clampf(
+			_camera.fov - direction * _roll_camera_fov * ZOOM_STEP,
+			MIN_ROLL_FOV,
+			MAX_ROLL_FOV,
+		)
+
+func _update_auto_zoom(delta: float) -> void:
+	if not _auto_zoom_active or _camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		return
+	_camera.fov = move_toward(
+		_camera.fov,
+		AUTO_ZOOM_TARGET_FOV,
+		AUTO_ZOOM_DEGREES_PER_SECOND * delta,
+	)
+	if is_equal_approx(_camera.fov, AUTO_ZOOM_TARGET_FOV):
+		_auto_zoom_active = false
+
 func _clear_dice() -> void:
 	_finish_timer.stop()
+	_drop_timer.stop()
 	_roll_active = false
+	_auto_zoom_active = false
 	_fall_times.clear()
+	_pending_drops.clear()
 	for die in _dice:
 		die.queue_free()
 	_dice.clear()
