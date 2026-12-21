@@ -48,25 +48,36 @@ Zoom with the on-screen magnifier buttons, mouse wheel, or trackpad pinch. Hover
 
 ## Installation
 
+### Download and extract the builds
+
+1. Open the project's [`Deployment` folder on GitHub](https://github.com/bryanspms/dice-roller/tree/main/Deployment).
+2. Download all six archive parts into the same folder: `DiceRoller.z01`, `DiceRoller.z02`, `DiceRoller.z03`, `DiceRoller.z04`, `DiceRoller.z05`, and `DiceRoller.zip`. The `.zip` file alone is not the complete archive.
+3. Install [7-Zip](https://www.7-zip.org/) on Windows, or install the `7z` command-line tool on Linux. On Android, use an archive app that supports split ZIP archives, or extract the archive on a computer and transfer the APK to your device.
+4. Extract `DiceRoller.zip` to a folder named `DiceRoller`, keeping all six parts together:
+   - **Windows:** In 7-Zip, select `DiceRoller.zip` and choose **Extract to `DiceRoller\`**.
+   - **Linux:** From the folder containing the six parts, run `7z x DiceRoller.zip -oDiceRoller`.
+   - **Android:** Open `DiceRoller.zip` in the archive app and extract it.
+
+   The archive contains `linux/`, `windows/`, and `Android/` folders.
+
 ### Windows
 
-For the prebuilt Windows package:
+From the extracted `windows` folder:
 
-1. Download and extract the Windows release archive.
-2. Keep `dice-roller_windows_x86.exe` and `dice-roller_windows_x86.pck` in the same folder.
-3. Run `dice-roller_windows_x86.exe`.
+1. Keep `dice-roller_windows_x86.exe` and `dice-roller_windows_x86.pck` together.
+2. Run `dice-roller_windows_x86.exe`.
 
-The Windows export is a 64-bit x86-64 application. Windows may display a SmartScreen warning for an unsigned build; verify that you downloaded the archive from the project's release page before choosing to run it.
+The Windows export is a 64-bit x86-64 application. Windows may display a SmartScreen warning for an unsigned build; verify that you downloaded the archive parts from the project's `Deployment` folder before choosing to run it.
 
 ### Linux
 
-For the prebuilt Linux package:
+From the extracted `linux` folder:
 
-1. Download and extract the Linux release archive.
-2. Keep `dice-roller_linux.x86_64` and `dice-roller_linux.pck` in the same directory.
-3. Make the executable runnable and launch it:
+1. Keep `dice-roller_linux.x86_64` and `dice-roller_linux.pck` together.
+2. Make the executable runnable and launch it:
 
 ```bash
+cd DiceRoller/linux
 chmod +x dice-roller_linux.x86_64
 ./dice-roller_linux.x86_64
 ```
@@ -75,9 +86,9 @@ The Linux export targets x86-64. A Vulkan/OpenGL-capable display and desktop aud
 
 ### Android
 
-1. Download `dice-roller.apk`.
-2. On the Android device, enable installation from the browser or file manager used to install the APK.
-3. Open the APK and approve the installation, then launch **Dice Roller**.
+1. From the extracted `Android` folder, copy `dice-roller.apk` to your device. The `dice-roller.apk.idsig` file is not needed for a normal APK installation.
+2. On the Android device, allow the file manager or browser you use to install unknown apps.
+3. Open `dice-roller.apk`, approve the installation, then launch **Dice Roller**.
 
 The current APK targets 64-bit ARM (`arm64-v8a`) devices. It is a local APK installation and must be downloaded again when upgrading.
 
