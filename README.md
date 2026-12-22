@@ -58,11 +58,11 @@ The on-screen magnifier buttons still adjust the dice camera separately.
 ### Download and extract the builds
 
 1. Open the project's [`Deployment` folder on GitHub](https://github.com/bryanspms/dice-roller/tree/main/Deployment).
-2. Download all six archive parts into the same folder: `DiceRoller.z01`, `DiceRoller.z02`, `DiceRoller.z03`, `DiceRoller.z04`, `DiceRoller.z05`, and `DiceRoller.zip`. The `.zip` file alone is not the complete archive.
+2. Download all eight archive parts into the same folder: `DiceRoller.z01`, `DiceRoller.z02`, `DiceRoller.z03`, `DiceRoller.z04`, `DiceRoller.z05`, `DiceRoller.z06`, `DiceRoller.z07`, and `DiceRoller.zip`. The `.zip` file alone is not the complete archive.
 3. Install [7-Zip](https://www.7-zip.org/) on Windows, or install the `7z` command-line tool on Linux. On Android, use an archive app that supports split ZIP archives, or extract the archive on a computer and transfer the APK to your device.
-4. Extract `DiceRoller.zip` to a folder named `DiceRoller`, keeping all six parts together:
+4. Extract `DiceRoller.zip` to a folder named `DiceRoller`, keeping all eight parts together:
    - **Windows:** In 7-Zip, select `DiceRoller.zip` and choose **Extract to `DiceRoller\`**.
-   - **Linux:** From the folder containing the six parts, run `7z x DiceRoller.zip -oDiceRoller`.
+   - **Linux:** From the folder containing the eight parts, run `7z x DiceRoller.zip -oDiceRoller`.
    - **Android:** Open `DiceRoller.zip` in the archive app and extract it.
 
    The archive contains `linux/`, `windows/`, and `Android/` folders.
