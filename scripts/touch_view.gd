@@ -63,10 +63,11 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 		return
 	if event.index == _ui_touch and not _multi_touch:
 		if not event.canceled:
-			if not _ui_active:
-				_begin_ui_touch()
-			_send_touch(event)
-			_send_mouse_button(event.position, false)
+			if _ui_active or not _close_popup_on_outside_tap(_ui_start, event.position):
+				if not _ui_active:
+					_begin_ui_touch()
+				_send_touch(event)
+				_send_mouse_button(event.position, false)
 		else:
 			_cancel_ui_touch()
 		_ui_touch = -1
@@ -148,6 +149,21 @@ func _is_over_ui(position: Vector2) -> bool:
 	for child in _dice_roller._ui.get_children():
 		if child is Control and child.visible and child.get_global_rect().has_point(local_position):
 			return true
+	return false
+
+func _close_popup_on_outside_tap(start: Vector2, end: Vector2) -> bool:
+	# SubViewport input forwarding does not dismiss embedded popups on outside taps.
+	var windows := _content.get_embedded_subwindows()
+	for index in range(windows.size() - 1, -1, -1):
+		var window := windows[index]
+		if window is Popup and window.visible:
+			var bounds := Rect2(Vector2(window.position), Vector2(window.size))
+			var local_start := (start - _display.position) / _zoom
+			var local_end := (end - _display.position) / _zoom
+			if not bounds.has_point(local_start) and not bounds.has_point(local_end):
+				window.hide()
+				return true
+			break
 	return false
 
 func _send_touch(event: InputEvent) -> void:

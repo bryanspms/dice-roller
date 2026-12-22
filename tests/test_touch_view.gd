@@ -214,7 +214,79 @@ func _run_test() -> void:
 	if not color_button.get_popup().visible:
 		_fail("The color picker did not open from a touch tap.")
 		return
-	color_button.get_popup().hide()
+	var before_color := color_button.color
+	color_button.color = Color.BLACK
+	var inside := Vector2(color_button.get_popup().position) + Vector2(80, 60)
+	_touch(0, inside, true)
+	_touch(0, inside, false)
+	await process_frame
+	if not color_button.get_popup().visible or color_button.color.is_equal_approx(Color.BLACK):
+		_fail("A touch inside the color picker did not select a color.")
+		return
+	color_button.color = before_color
+	color_button.color_changed.emit(before_color)
+	var outside := Vector2(590, 290)
+	_touch(0, outside, true)
+	_touch(1, outside - Vector2(40, 0), true)
+	_touch(0, outside, false)
+	_touch(1, outside - Vector2(40, 0), false)
+	if not color_button.get_popup().visible:
+		_fail("A two-finger gesture dismissed the color picker.")
+		return
+	var previous_presses := probe.mouse_presses
+	_touch(0, outside, true)
+	_touch(0, outside, false)
+	await process_frame
+	if color_button.get_popup().visible:
+		_fail("The color picker did not close from an outside touch tap.")
+		return
+	if probe.mouse_presses != previous_presses:
+		_fail("Dismissing the color picker also activated the view behind it.")
+		return
+	for picker: ColorPickerButton in [main._ui.dice_color, main._ui.markings_color]:
+		scroll.ensure_control_visible(picker)
+		await process_frame
+		await process_frame
+		var position := picker.get_global_rect().get_center()
+		_touch(0, position, true)
+		_touch(0, position, false)
+		await process_frame
+		if not picker.get_popup().visible:
+			_fail("A color picker could not be opened.")
+			return
+		_touch(0, outside, true)
+		_touch(0, outside, false)
+		await process_frame
+		if picker.get_popup().visible:
+			_fail("A color picker could not be dismissed.")
+			return
+
+	view.size = Vector2(1600, 1000)
+	await process_frame
+	await process_frame
+	view._zoom = 2.0
+	display.scale = Vector2(2, 2)
+	display.position = Vector2(-200, -100)
+	var scaled_color_position: Vector2 = color_button.get_global_rect().get_center() * view._zoom + display.position
+	_touch(0, scaled_color_position, true)
+	_touch(0, scaled_color_position, false)
+	await process_frame
+	if not color_button.get_popup().visible:
+		_fail("The magnified color picker did not open.")
+		return
+	var scaled_outside := Vector2(1500, 900)
+	_touch(0, scaled_outside, true)
+	_touch(0, scaled_outside, false)
+	await process_frame
+	if color_button.get_popup().visible:
+		_fail("The magnified color picker did not close from an outside tap.")
+		return
+	view._zoom = 1.0
+	display.scale = Vector2.ONE
+	display.position = Vector2.ZERO
+	view.size = Vector2(600, 300)
+	await process_frame
+	await process_frame
 
 	var spinner: SpinBox = main._ui.spinners["d6"]
 	scroll.ensure_control_visible(spinner)

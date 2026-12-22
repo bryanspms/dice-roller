@@ -51,6 +51,7 @@ Zoom with the on-screen magnifier buttons, mouse wheel, or trackpad pinch. Hover
 On a touchscreen, pinch anywhere to zoom the entire app, including its controls.
 Drag outside the selection panel to pan the magnified view, or move two fingers
 together to pan from anywhere. Drag inside the panel to scroll its controls.
+Tap outside an open color picker to close it.
 The on-screen magnifier buttons still adjust the dice camera separately.
 
 ## Installation
