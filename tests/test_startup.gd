@@ -56,6 +56,23 @@ func _run_test() -> void:
 	var tray_material := tray_mesh.material_override as StandardMaterial3D
 	var lip_mesh := main.get_node("DiceTower/BackLip").get_child(0) as MeshInstance3D
 	var lip_material := lip_mesh.material_override as StandardMaterial3D
+	if main._ui._transparent.button_pressed:
+		_fail(main, "Tray transparency should be off by default.")
+		return
+	if main._ui._transparent.get_parent() != main._ui._audio.get_parent() \
+			or main._ui._transparent.get_index() != main._ui._audio.get_index() + 1:
+		_fail(main, "Transparent is not directly after Sound.")
+		return
+	var tray_body := main.get_node("DiceTower/Tray") as StaticBody3D
+	var tray_collision := tray_body.get_child(1) as CollisionShape3D
+	var original_shape := tray_collision.shape
+	var original_layer := tray_body.collision_layer
+	var original_mask := tray_body.collision_mask
+	var other_collisions := {}
+	for lip_name in ["BackLip", "LeftLip", "RightLip", "FrontLip"]:
+		var body := main.get_node("DiceTower/" + lip_name) as StaticBody3D
+		var collision := body.get_child(1) as CollisionShape3D
+		other_collisions[lip_name] = [collision.shape, collision.disabled, body.collision_layer, body.collision_mask]
 	var selected_tray_color := Color(0.6, 0.2, 0.7)
 	main._ui.tray_color.color = selected_tray_color
 	main._ui.tray_color.color_changed.emit(selected_tray_color)
@@ -75,17 +92,81 @@ func _run_test() -> void:
 	).is_equal_approx(selected_tray_color):
 		_fail(main, "The selected tray color was not persisted.")
 		return
+	var opaque_image: Image
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		opaque_image = root.get_texture().get_image()
+	main._ui._transparent.button_pressed = true
+	if not is_equal_approx(tray_material.albedo_color.a, main.TowerBuilderScript.TRANSPARENT_ALPHA) \
+			or not is_equal_approx(lip_material.albedo_color.a, main.TowerBuilderScript.TRANSPARENT_ALPHA) \
+			or tray_material.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA \
+			or tray_mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+		_fail(main, "Transparent did not immediately update the tray and its rim.")
+		return
+	if tray_collision.shape != original_shape or tray_collision.disabled \
+			or tray_body.collision_layer != original_layer or tray_body.collision_mask != original_mask:
+		_fail(main, "Tray transparency changed the tray's physics.")
+		return
+	for lip_name in other_collisions:
+		var body := main.get_node("DiceTower/" + lip_name) as StaticBody3D
+		var collision := body.get_child(1) as CollisionShape3D
+		var original: Array = other_collisions[lip_name]
+		if collision.shape != original[0] or collision.disabled != original[1] \
+				or body.collision_layer != original[2] or body.collision_mask != original[3]:
+			_fail(main, "Tray transparency changed the rim's physics.")
+			return
+	await physics_frame
+	var ray := PhysicsRayQueryParameters3D.create(
+		main.TRAY_OFFSET + Vector3.UP * 3.0, main.TRAY_OFFSET + Vector3.DOWN * 2.0
+	)
+	var hit: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.get("collider") != tray_body:
+		_fail(main, "The transparent tray no longer blocks physics.")
+		return
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var transparent_image := root.get_texture().get_image()
+		var point := Vector2i(transparent_image.get_width() * 0.6, transparent_image.get_height() * 0.6)
+		if transparent_image.get_pixelv(point).get_luminance() \
+				>= opaque_image.get_pixelv(point).get_luminance() - 0.02:
+			_fail(main, "The transparent tray did not visibly reveal the background.")
+			return
+	main._ui.tray_color.color_changed.emit(selected_tray_color)
+	if not is_equal_approx(tray_material.albedo_color.a, main.TowerBuilderScript.TRANSPARENT_ALPHA):
+		_fail(main, "Changing the tray color removed transparency.")
+		return
+	if saved_tray_preferences.load(main._ui.SAVE_PATH) != OK \
+			or not saved_tray_preferences.get_value("appearance", "tray_transparent", false):
+		_fail(main, "Tray transparency was not persisted.")
+		return
 	var restarted := MAIN_SCENE.instantiate()
 	root.add_child(restarted)
 	var reloaded_mesh := restarted.get_node("DiceTower/Tray").get_child(0) as MeshInstance3D
 	var reloaded_material := reloaded_mesh.material_override as StandardMaterial3D
+	var transparent_color := selected_tray_color
+	transparent_color.a = main.TowerBuilderScript.TRANSPARENT_ALPHA
 	if not restarted._ui.tray_color.color.is_equal_approx(selected_tray_color) \
-			or not reloaded_material.albedo_color.is_equal_approx(selected_tray_color):
+			or not restarted._ui._transparent.button_pressed \
+			or not reloaded_material.albedo_color.is_equal_approx(transparent_color):
 		restarted.free()
-		_fail(main, "The saved tray color was not restored on startup.")
+		_fail(main, "The saved tray color and transparency were not restored on startup.")
 		return
 	restarted.free()
 	main._camera.make_current()
+	main._ui._reset_counts()
+	if not main._ui._transparent.button_pressed \
+			or not is_equal_approx(tray_material.albedo_color.a, main.TowerBuilderScript.TRANSPARENT_ALPHA):
+		_fail(main, "Reset unexpectedly changed tray transparency.")
+		return
+	main._ui.tray_color.color = selected_tray_color
+	main._ui.tray_color.color_changed.emit(selected_tray_color)
+	main._ui._transparent.button_pressed = false
+	if not tray_material.albedo_color.is_equal_approx(selected_tray_color) \
+			or tray_material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED \
+			or tray_mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+		_fail(main, "Disabling transparency did not restore the opaque tray.")
+		return
+	saved_tray_preferences.load(main._ui.SAVE_PATH)
 	saved_tray_preferences.erase_section_key("appearance", "tray_color")
 	if saved_tray_preferences.save(main._ui.SAVE_PATH) != OK:
 		_fail(main, "Could not prepare legacy preferences.")
@@ -114,8 +195,18 @@ func _run_test() -> void:
 	if not tray_material.albedo_color.is_equal_approx(results_tray_color):
 		_fail(main, "Changing the tray color did not update the results view.")
 		return
-	main._clear_dice()
-	main._restore_roll_view()
+	if not main._ui._back_button.visible or main._ui._back_button.icon == null:
+		_fail(main, "The results Back button was not displayed with its icon.")
+		return
+	var counts_before_back: Dictionary = main._ui.counts()
+	main._ui._back_button.pressed.emit()
+	if not main._dice.is_empty() or main._showing_results or main._ui._back_button.visible \
+			or main._camera.projection != Camera3D.PROJECTION_PERSPECTIVE \
+			or not main._finish_timer.is_stopped() or not main._drop_timer.is_stopped() \
+			or main._ui._status.text != "Choose dice and roll." \
+			or main._ui.counts() != counts_before_back:
+		_fail(main, "Back did not restore the empty roll view.")
+		return
 	main._ui.dice_color.color = Color.BLUE
 	main._ui.markings_color.color = Color.WHITE
 	main._ui._reset_counts()

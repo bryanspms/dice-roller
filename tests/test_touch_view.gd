@@ -170,7 +170,24 @@ func _run_test() -> void:
 		_fail("A touch tap did not reach a die in the results view.")
 		return
 	main._finish_timer.stop()
-	main._restore_roll_view()
+	_touch(0, hide_button.get_global_rect().get_center(), true)
+	_touch(0, hide_button.get_global_rect().get_center(), false)
+	await process_frame
+	var back_position: Vector2 = main._ui._back_button.get_global_rect().get_center()
+	_touch(0, back_position, true)
+	_touch(0, back_position, false)
+	await process_frame
+	if not main._dice.is_empty() or main._showing_results or main._ui._back_button.visible:
+		_fail("The results Back button did not respond to touch with the menu hidden.")
+		return
+	reveal = main._ui.get_child(main._ui.get_child_count() - 1)
+	reveal_center = reveal.get_global_rect().get_center()
+	_touch(0, reveal_center, true)
+	_touch(0, reveal_center, false)
+	await process_frame
+	if not panel.visible:
+		_fail("The menu could not be restored after returning from results.")
+		return
 
 	view.size = Vector2(600, 300)
 	await process_frame
@@ -204,6 +221,26 @@ func _run_test() -> void:
 		_fail("The music slider did not respond to touch.")
 		return
 	slider.value = initial_volume
+
+	var transparent: CheckBox = main._ui._transparent
+	var original_transparency := transparent.button_pressed
+	scroll.ensure_control_visible(transparent)
+	await process_frame
+	await process_frame
+	var transparent_position := transparent.get_global_rect().get_center()
+	_touch(0, transparent_position, true)
+	_touch(0, transparent_position, false)
+	await process_frame
+	if transparent.button_pressed == original_transparency:
+		_fail("The Transparent checkbox did not respond to touch.")
+		return
+	var tray_mesh := main.get_node("DiceTower/Tray").get_child(0) as MeshInstance3D
+	var tray_material := tray_mesh.material_override as StandardMaterial3D
+	var expected_alpha: float = main.TowerBuilderScript.TRANSPARENT_ALPHA if transparent.button_pressed else 1.0
+	if not is_equal_approx(tray_material.albedo_color.a, expected_alpha):
+		_fail("Touching Transparent did not update the tray.")
+		return
+	transparent.button_pressed = original_transparency
 
 	var background_selector: OptionButton = main._ui.background_video
 	var original_background := background_selector.selected
@@ -241,6 +278,11 @@ func _run_test() -> void:
 		return
 	if main._background_credit.get_global_rect().position.x < panel.get_global_rect().end.x:
 		_fail("The nebula credit overlaps the small-screen menu.")
+		return
+	var credit: Label = main._background_credit.get_child(0)
+	if credit.get_visible_line_count() != credit.get_line_count() \
+			or main._background_credit.get_global_rect().end.y > content.size.y:
+		_fail("The nebula credit is clipped on the small screen.")
 		return
 	if DisplayServer.get_name() != "headless":
 		await create_timer(0.75).timeout
@@ -367,6 +409,28 @@ func _run_test() -> void:
 	await process_frame
 	if line_edit.text != "4":
 		_fail("The focused quantity field did not receive keyboard input.")
+		return
+
+	view.size = Vector2(360, 640)
+	await process_frame
+	await process_frame
+	main._roll({"d6": 1}, false, false)
+	main._finish_timer.stop()
+	main._finish_roll()
+	await process_frame
+	var back: Button = main._ui._back_button
+	if back.get_global_rect().intersects(panel.get_global_rect()):
+		_fail("The small-screen Back button overlaps the menu.")
+		return
+	back_position = back.get_global_rect().get_center()
+	_touch(0, back_position, true)
+	_touch(0, back_position, false)
+	await process_frame
+	if not main._dice.is_empty() or main._showing_results:
+		_fail("The small-screen Back button did not respond to touch.")
+		return
+	if not is_equal_approx(panel.offset_top, 20.0):
+		_fail("Back did not restore the small-screen menu layout.")
 		return
 
 	change_scene_to_file("res://scenes/main.tscn")

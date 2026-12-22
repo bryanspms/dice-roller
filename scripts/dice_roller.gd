@@ -22,6 +22,7 @@ const AUTO_ZOOM_DEGREES_PER_SECOND := 1.8
 const MIN_RESULT_SIZE := 3.0
 const MAX_RESULT_SIZE := 40.0
 const RESULT_ZOOM_FACTOR := 0.1
+const NEBULA_CREDIT_CROP := 74.0 / (720.0 - 74.0)
 
 var _ui: CanvasLayer
 var _dice: Array[Die] = []
@@ -29,6 +30,7 @@ var _camera: Camera3D
 var _light: DirectionalLight3D
 var _background_video: VideoStreamPlayer
 var _background_credit: PanelContainer
+var _background_credit_width := 0.0
 var _roll_camera_position := Vector3.ZERO
 var _roll_camera_basis := Basis.IDENTITY
 var _roll_camera_fov := 75.0
@@ -61,8 +63,12 @@ func _ready() -> void:
 	_ui.exit_requested.connect(_exit)
 	_ui.dice_colors_changed.connect(_set_dice_colors)
 	_ui.background_video_changed.connect(_set_background_video)
+	_ui.back_requested.connect(_back_to_roll_view)
 	_ui.tray_color_changed.connect(func(color: Color) -> void:
 		TowerBuilderScript.set_tray_color(tower, color)
+	)
+	_ui.tray_transparency_changed.connect(func(transparent: bool) -> void:
+		TowerBuilderScript.set_tray_transparent(tower, transparent)
 	)
 	add_child(_ui)
 	var panel := _ui.get_child(0) as Control
@@ -71,6 +77,7 @@ func _ready() -> void:
 	_position_background_credit()
 	_set_background_video(_ui.background_video.get_selected_metadata())
 	TowerBuilderScript.set_tray_color(tower, _ui.tray_color.color)
+	TowerBuilderScript.set_tray_transparent(tower, _ui._transparent.button_pressed)
 	_set_dice_colors(_ui.dice_color.color, _ui.markings_color.color)
 
 	var audio_manager := get_node_or_null("/root/AudioManager")
@@ -159,7 +166,6 @@ func _build_environment() -> void:
 	_background_credit = PanelContainer.new()
 	_background_credit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_background_credit.anchor_right = 1.0
-	_background_credit.offset_bottom = 105
 	credit_layer.add_child(_background_credit)
 	var credit_style := StyleBoxFlat.new()
 	credit_style.bg_color = Color.BLACK
@@ -173,20 +179,29 @@ func _build_environment() -> void:
 	credit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	credit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_background_credit.add_child(credit)
+	var font := credit.get_theme_font("font")
+	for line in credit.text.split("\n"):
+		_background_credit_width = maxf(
+			_background_credit_width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		)
 	_background_credit.hide()
 
 func _position_background_credit() -> void:
-	var viewport_width := get_viewport().get_visible_rect().size.x
+	var viewport_size := get_viewport().get_visible_rect().size
 	var panel := _ui.get_child(0) as Control
 	var panel_right := panel.position.x + panel.size.x
-	_background_credit.offset_left = minf(
-		maxf(viewport_width * 0.30, panel_right), viewport_width * 0.60
+	_background_credit.offset_left = maxf(
+		minf(panel_right, viewport_size.x * 0.60), viewport_size.x - _background_credit_width
 	)
+	# The video has its own credit for standalone playback; the overlay replaces it here.
+	_background_video.offset_top = -viewport_size.y * NEBULA_CREDIT_CROP \
+		if _background_credit.visible else 0.0
 
 func _set_background_video(id: String) -> void:
 	_background_video.stop()
 	_background_video.visible = false
 	_background_credit.visible = false
+	_background_video.offset_top = 0.0
 	var path: String = UI_SCRIPT.BACKGROUND_VIDEOS[id]["path"]
 	if path.is_empty() or (_showing_results and id == "nebula"):
 		_background_video.stream = null
@@ -198,6 +213,8 @@ func _set_background_video(id: String) -> void:
 	_background_video.stream = stream
 	_background_video.visible = true
 	_background_credit.visible = id == "nebula"
+	if _background_credit.visible:
+		_position_background_credit()
 	_background_video.play()
 
 func _roll(
@@ -438,6 +455,7 @@ func _frame_result_group() -> void:
 func _restore_roll_view() -> void:
 	var restore_nebula: bool = _showing_results and _ui.background_video.get_selected_metadata() == "nebula"
 	_showing_results = false
+	_ui.clear_result()
 	if restore_nebula:
 		_set_background_video("nebula")
 	_auto_zoom_active = false
@@ -448,6 +466,11 @@ func _restore_roll_view() -> void:
 	_light.shadow_enabled = true
 	_light.light_energy = _roll_light_energy
 	_light.global_basis = _roll_light_basis
+
+func _back_to_roll_view() -> void:
+	_roll_request_id += 1
+	_clear_dice()
+	_restore_roll_view()
 
 func _zoom_camera(direction: float) -> void:
 	if is_zero_approx(direction):

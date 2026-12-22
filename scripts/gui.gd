@@ -10,8 +10,10 @@ signal roll_requested(
 signal zoom_requested(direction: float)
 signal exit_requested
 signal tray_color_changed(color: Color)
+signal tray_transparency_changed(transparent: bool)
 signal dice_colors_changed(dice_color: Color, markings_color: Color)
 signal background_video_changed(id: String)
+signal back_requested
 
 const TOWER_BUILDER := preload("res://scripts/tower_builder.gd")
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
@@ -42,7 +44,9 @@ var _status: Label
 var _roll_button: Button
 var _physics: CheckBox
 var _audio: CheckBox
+var _transparent: CheckBox
 var _background_music: CheckBox
+var _back_button: Button
 var dice_color: ColorPickerButton
 var markings_color: ColorPickerButton
 var tray_color: ColorPickerButton
@@ -120,6 +124,7 @@ func _ready() -> void:
 		root.add_child(row)
 
 	var toggles := HBoxContainer.new()
+	toggles.add_theme_constant_override("separation", 0)
 	_physics = CheckBox.new()
 	_physics.text = "Physics"
 	_physics.button_pressed = true
@@ -129,6 +134,11 @@ func _ready() -> void:
 	_audio.text = "Sound"
 	_audio.button_pressed = true
 	toggles.add_child(_audio)
+
+	_transparent = CheckBox.new()
+	_transparent.text = "Transparent"
+	_transparent.toggled.connect(_set_tray_transparency)
+	toggles.add_child(_transparent)
 
 	_background_music = CheckBox.new()
 	_background_music.text = "BG Music"
@@ -143,7 +153,7 @@ func _ready() -> void:
 	reset.icon = load("res://assets/icons/reset_refresh.svg")
 	reset.expand_icon = true
 	reset.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	reset.custom_minimum_size = Vector2(44, 40)
+	reset.custom_minimum_size = Vector2(40, 40)
 	reset.tooltip_text = "Reset"
 	reset.focus_mode = Control.FOCUS_ALL
 	reset.pressed.connect(_reset_counts)
@@ -243,6 +253,22 @@ func _ready() -> void:
 	_status.add_theme_font_size_override("font_size", 12)
 	_status.add_theme_color_override("font_color", Color(1.0, 0.88, 0.15))
 	root.add_child(_status)
+
+	_back_button = Button.new()
+	_back_button.text = "Back"
+	_back_button.icon = load("res://assets/icons/back.svg")
+	_back_button.expand_icon = true
+	_back_button.add_theme_constant_override("icon_max_width", 24)
+	_back_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_back_button.offset_left = -100
+	_back_button.offset_top = 20
+	_back_button.offset_right = -20
+	_back_button.offset_bottom = 60
+	_back_button.tooltip_text = "Back to the empty tray"
+	_back_button.pressed.connect(func() -> void: back_requested.emit())
+	_back_button.hide()
+	add_child(_back_button)
+
 	_resize_menu_panel(panel)
 	get_viewport().size_changed.connect(func() -> void: _resize_menu_panel(panel))
 	_load_preferences()
@@ -267,6 +293,13 @@ func set_result(dice: Array[Die]) -> void:
 			lines.append("%s: %s = %d" % [die_type, " + ".join(displayed_rolls), summaries[die_type]])
 	lines.append("Grand total: %d" % grand_total)
 	_status.text = "\n".join(lines)
+	_back_button.show()
+	_resize_menu_panel(get_child(0) as Control)
+
+func clear_result() -> void:
+	_status.text = "Choose dice and roll."
+	_back_button.hide()
+	_resize_menu_panel(get_child(0) as Control)
 
 func counts() -> Dictionary:
 	var result := {}
@@ -303,6 +336,18 @@ func _reset_counts() -> void:
 
 func _emit_dice_colors(_color: Color) -> void:
 	dice_colors_changed.emit(dice_color.color, markings_color.color)
+
+func _set_tray_transparency(transparent: bool) -> void:
+	tray_transparency_changed.emit(transparent)
+	var config := ConfigFile.new()
+	var error := config.load(SAVE_PATH)
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_error("Could not load preferences from %s: %s" % [SAVE_PATH, error_string(error)])
+		return
+	config.set_value("appearance", "tray_transparent", transparent)
+	error = config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save tray transparency to %s: %s" % [SAVE_PATH, error_string(error)])
 
 func _on_background_video_selected(index: int) -> void:
 	var id: String = background_video.get_item_metadata(index)
@@ -341,10 +386,14 @@ func _set_background_music_enabled(enabled: bool) -> void:
 		push_error("Could not save music setting to %s: %s" % [SAVE_PATH, error_string(error)])
 
 func _resize_menu_panel(panel: Control) -> void:
-	var available_size := get_viewport().get_visible_rect().size - Vector2(40, 40)
+	var viewport_size := get_viewport().get_visible_rect().size
+	var panel_width := minf(340.0, maxf(1.0, viewport_size.x - 40.0))
+	var reserve_back_space := _back_button.visible \
+		and viewport_size.x < panel.offset_left + panel_width + 100.0
+	panel.offset_top = 70.0 if reserve_back_space else 20.0
 	var panel_size := Vector2(
-		minf(340.0, available_size.x),
-		maxf(1.0, available_size.y),
+		panel_width,
+		maxf(1.0, viewport_size.y - panel.offset_top - 20.0),
 	)
 	panel.custom_minimum_size = panel_size
 	panel.custom_maximum_size = panel_size
@@ -398,6 +447,7 @@ func _load_preferences() -> void:
 		markings_color.color = saved_markings_color
 	if saved_tray_color is Color:
 		tray_color.color = saved_tray_color
+	_transparent.set_pressed_no_signal(bool(config.get_value("appearance", "tray_transparent", false)))
 	var saved_background: Variant = config.get_value("appearance", "background_video", "none")
 	var background_found := false
 	for index in range(background_video.item_count):

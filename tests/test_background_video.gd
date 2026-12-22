@@ -289,6 +289,17 @@ func _run_test() -> void:
 			or not _main._background_credit.visible:
 		_fail("Selecting Nebula did not start its credited animation.")
 		return
+	await process_frame
+	var credit: Label = _main._background_credit.get_child(0)
+	if credit.get_visible_line_count() != credit.get_line_count() \
+			or (root.get_visible_rect().size.x >= 1000.0 \
+			and (_main._background_credit.size.x > root.get_visible_rect().size.x * 0.4 \
+			or _main._background_credit.size.y > 90.0)):
+		_fail("The nebula credit is clipped or takes too much space.")
+		return
+	if _main._background_video.offset_top >= 0.0:
+		_fail("The standalone video credit was not cropped behind the compact overlay.")
+		return
 	if preferences.load(SAVE_PATH) != OK \
 			or preferences.get_value("appearance", "background_video") != "nebula":
 		_fail("The nebula selection was not saved.")
@@ -335,7 +346,7 @@ func _run_test() -> void:
 	selector.select(clouds_index)
 	selector.item_selected.emit(clouds_index)
 	if not _main._background_video.visible or not _main._background_video.is_playing() \
-			or _main._background_credit.visible:
+			or _main._background_credit.visible or _main._background_video.offset_top != 0.0:
 		_fail("Selecting another background in results did not display it.")
 		return
 	selector.select(nebula_index)
@@ -344,6 +355,14 @@ func _run_test() -> void:
 			or _main._background_credit.visible:
 		_fail("Selecting Nebula in results did not keep it hidden.")
 		return
+	_main._ui._back_button.pressed.emit()
+	if not _main._dice.is_empty() or not _main._background_video.visible \
+			or not _main._background_video.is_playing() or not _main._background_credit.visible:
+		_fail("Back did not restore the credited nebula and empty tray.")
+		return
+	_main._roll({"d6": 1}, false, false)
+	_main._finish_timer.stop()
+	_main._finish_roll()
 	_main._roll({"d6": 1}, false, false)
 	_main._finish_timer.stop()
 	if not _main._background_video.visible or not _main._background_video.is_playing() \

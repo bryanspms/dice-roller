@@ -5,6 +5,7 @@ const TRAY_THICKNESS := 0.4
 const TRAY_SIZE := Vector2(18.0, 14.0)
 const DEFAULT_TRAY_COLOR := Color(0.08, 0.28, 0.14)
 const DEFAULT_LIP_COLOR := Color(0.05, 0.18, 0.09)
+const TRANSPARENT_ALPHA := 0.12
 
 static func build(parent: Node3D) -> Node3D:
 	var root := Node3D.new()
@@ -27,7 +28,22 @@ static func set_tray_color(root: Node3D, color: Color) -> void:
 		var body := root.get_node(node_name)
 		var mesh := body.get_child(0) as MeshInstance3D
 		var material := mesh.material_override as StandardMaterial3D
-		material.albedo_color = color if node_name == "Tray" else lip_color
+		var shade := color if node_name == "Tray" else lip_color
+		shade.a = material.albedo_color.a
+		material.albedo_color = shade
+
+static func set_tray_transparent(root: Node3D, transparent: bool) -> void:
+	for node_name in ["Tray", "BackLip", "LeftLip", "RightLip", "FrontLip"]:
+		var body := root.get_node(node_name)
+		var mesh := body.get_child(0) as MeshInstance3D
+		var material := mesh.material_override as StandardMaterial3D
+		var color := material.albedo_color
+		color.a = TRANSPARENT_ALPHA if transparent else 1.0
+		material.albedo_color = color
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if transparent \
+			else BaseMaterial3D.TRANSPARENCY_DISABLED
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if transparent \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 static func _add_box(
 	parent: Node3D, node_name: String, size: Vector3, position: Vector3, color: Color

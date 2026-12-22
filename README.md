@@ -12,12 +12,12 @@ A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persi
 - Standard relative RPG dice sizing, with a faceted 100-sided d100.
 - Randomized, mixed-type rain drops enter in small staggered batches into a centered containment tray, with collision-safe tray depth, extra settling time for large rolls, collision repulsion, settle handling, and delayed re-drops for fallen dice.
 - Type-grouped result rows sorted by value (a die type can wrap across multiple rows), upward-facing values, hover callouts, and totals.
-- Collapsible, vertically scrollable selection panel for smaller screens; Physics and Sound toggles; Reset restores zero counts and the default dice and tray colors.
+- Collapsible, vertically scrollable selection panel for smaller screens; Physics, Sound, and persistent Transparent tray toggles; Reset restores zero counts and the default dice and tray colors.
 - Persistent color pickers for die bodies, their pips or face lettering, and the tray; color changes apply immediately, including in the results view.
 - A persistent **BG Video** selector offers a black background, looping clouds, a forward-moving star field, a mountain flight, an aerial ocean shore, or a journey through the Orion Nebula.
 - Slow automatic zoom as dice fall, with manual zoom during rolls and results using on-screen controls, mouse wheel, or trackpad pinch.
 - On touchscreens, pinch to magnify the entire app and drag to pan; the selection panel remains scrollable.
-- Dice counts, dice and tray colors, the selected background video, BG Music enabled state, and music volume persist between sessions.
+- Dice counts, dice and tray colors, tray transparency, the selected background video, BG Music enabled state, and music volume persist between sessions.
 - An opening cinematic plays at startup; select **Skip** or press Escape to go directly to the dice roller.
 - Continuous cinematic background music has a persistent **BG Music** switch and volume slider (50% by default). The Sound checkbox controls shake, collision, and result sounds independently. Music ducks during results and fades down on exit; exiting always plays `lose.wav` at 67.5% volume before closing.
 - Godot 4 Compatibility renderer.
@@ -41,12 +41,12 @@ Click an image to open its full-size capture.
 ## Usage
 
 1. Choose 0–10 dice of each available type.
-2. Optionally disable Physics for an immediate arranged roll or disable Sound for shake, collision, and result effects.
+2. Optionally disable Physics for an immediate arranged roll, disable Sound for shake, collision, and result effects, or enable **Transparent** to make the tray nearly transparent without changing collisions.
 3. Each die label includes its geometric shape name. Select the die body, pip/face-font, and tray colors.
 4. Use **BG Music** to enable or disable background music. When enabled, its adjacent slider sets the volume from 0–100%; when disabled, the slider is inactive.
-5. Choose **None** (the default black background), **Clouds**, **Star field**, **Mountain flight**, **Ocean shore**, or **Nebula** under **BG Video**. The animation loops behind the tray and menu. Nebula and its required credit are hidden over a black background during results and return on the next roll.
+5. Choose **None** (the default black background), **Clouds**, **Star field**, **Mountain flight**, **Ocean shore**, or **Nebula** under **BG Video**. The animation loops behind the tray and menu. Nebula and its required credit are hidden over a black background during results and return when you select **Back** or roll again.
 6. Select **Roll Dice**. With Sound enabled, the cup-shake clip plays in full first, then dice fall in staggered batches.
-7. Review the sorted values and grand total after the dice settle.
+7. Review the sorted values and grand total after the dice settle. Select **Back** to return to the empty tray without changing your selections.
 
 Zoom with the on-screen magnifier buttons, mouse wheel, or trackpad pinch. Hover over a settled die to view its type and result. Reset clears all counts and restores red dice with black indicators and a green tray.
 
@@ -139,7 +139,7 @@ the existing deployment archives are not updated automatically.
 
 ## Saved preferences
 
-Dice counts are saved after each roll, while colors, the background video, music volume, and the BG Music enabled state are saved as soon as they change. Reset clears counts and persists the default red/black dice and green tray colors; it does not reset the background video or audio preferences. Godot stores preferences in the platform's user-data directory for **Dice Roller**, not in the application folder:
+Dice counts are saved after each roll, while colors, tray transparency, the background video, music volume, and the BG Music enabled state are saved as soon as they change. Reset clears counts and persists the default red/black dice and green tray colors; it does not reset transparency, the background video, or audio preferences. Godot stores preferences in the platform's user-data directory for **Dice Roller**, not in the application folder:
 
 - Windows: `%APPDATA%\Godot\app_userdata\Dice Roller`
 - Linux: `~/.local/share/godot/app_userdata/Dice Roller`

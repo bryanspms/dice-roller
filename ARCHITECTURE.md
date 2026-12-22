@@ -80,6 +80,10 @@ sequenceDiagram
         Main->>Audio: play_win()
         Audio->>Audio: Duck music during win sound, then restore selected volume
     end
+    opt Player selects Back
+        UI-->>Main: back_requested
+        Main->>Main: Clear dice and restore the roll view
+    end
 ```
 
 ## Modules
@@ -89,8 +93,8 @@ sequenceDiagram
 - `scripts/dice_roller.gd` owns the environment and background video player, camera-aware spawn heights, staggered four-die release batches, spreading impulses, fallen-die recovery, roll timing, type-grouped final layout, roll/result zoom, result-camera framing, result lighting, and exit sequencing.
 - `scripts/die.gd` owns rigid-body physics, stronger collision repulsion, non-overlapping velocity-based settling, face orientation, configurable colors, result markings, hover callouts, and mesh footprint calculations.
 - `scripts/die_mesh_factory.gd` owns geometry and collision shapes for d4, d6, d8, d10, d12, d20, and the 100-face d100. It also defines standard relative sizes and face-value mapping.
-- `scripts/gui.gd` owns the collapsible, vertically scrollable menu; shape labels and aligned quantity controls; roll/reset/exit actions; audio and physics controls; color pickers; background selection and registry; music volume; zoom controls; totals; and persistent preferences in `user://dice_counts.cfg`.
-- `scripts/tower_builder.gd` owns the 18×14 containment tray and raised perimeter lips. Its visible tray surface is slightly offset below the collision surface to avoid z-fighting with resting dice.
+- `scripts/gui.gd` owns the collapsible, vertically scrollable menu; shape labels and aligned quantity controls; roll/reset/exit and results Back actions; audio and physics controls; color and transparency settings; background selection and registry; music volume; zoom controls; totals; and persistent preferences in `user://dice_counts.cfg`.
+- `scripts/tower_builder.gd` owns the 18×14 containment tray and raised perimeter lips. Its visible tray surface is slightly offset below the collision surface to avoid z-fighting with resting dice. Tray transparency changes mesh materials and shadows only; collision shapes and physics remain unchanged.
 - `scripts/audio_manager.gd` owns looping cinematic background music, persisted volume/enabled state integration, music ducking, full shake playback before drops, pooled collision sounds, result audio, and the exit fade/lose sequence.
 
 ## Scene Selection and Touch Input
@@ -125,10 +129,13 @@ clears the player, revealing black.
 The Nebula video is an edited NASA/ESA Orion Nebula visualization. A separate
 foreground credit panel remains visible with it, and is hidden for other
 backgrounds; the video and GIF preview also carry the source credit. See the
-README attribution for its license and source. During results, Nebula and its
+README attribution for its license and source. In the app, the video's embedded
+credit strip is cropped from view and replaced by the compact foreground credit.
+During results, Nebula and its
 credit are hidden over black; the saved selection is unchanged and the
-animation returns on the next roll. Selecting Nebula during results also keeps
-it hidden until the next roll, while other backgrounds remain visible.
+animation returns on Back or the next roll. Selecting Nebula during results
+also keeps it hidden until returning to the roll view, while other backgrounds
+remain visible.
 
 The runtime uses Ogg Theora videos; the corresponding GIFs are separate
 previews. New videos are added through the registry as described in
@@ -137,11 +144,11 @@ previews. New videos are added through the registry as described in
 ## Preferences and Exports
 
 The GUI loads `user://dice_counts.cfg` at startup. Dice counts are saved on a
-roll; dice and tray colors, the background ID, music volume, and music enabled
+roll; dice and tray colors, tray transparency, the background ID, music volume, and music enabled
 state are saved when changed. The main scene applies the loaded colors and
 background after creating the GUI. A missing or unknown background ID selects
 None; unknown IDs also produce a warning. Reset clears the controls' dice
-counts and saves the default colors, but leaves background and audio settings
+counts and saves the default colors, but leaves transparency, background, and audio settings
 unchanged. Counts are persisted on the next roll.
 
 The Linux, Windows, and Android export presets include project resources,
