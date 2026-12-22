@@ -42,6 +42,8 @@ var _auto_zoom_active := false
 var _roll_request_id := 0
 var _fall_times: Dictionary = {}
 var _pending_drops: Array[Die] = []
+var _current_dice_color := UI_SCRIPT.DEFAULT_DICE_COLOR
+var _current_markings_color := UI_SCRIPT.DEFAULT_MARKINGS_COLOR
 
 func _ready() -> void:
 	randomize()
@@ -54,7 +56,17 @@ func _ready() -> void:
 	_ui.roll_requested.connect(_roll)
 	_ui.zoom_requested.connect(_zoom_camera)
 	_ui.exit_requested.connect(_exit)
+	_ui.dice_colors_changed.connect(_set_dice_colors)
+	_ui.tray_color_changed.connect(func(color: Color) -> void:
+		TowerBuilderScript.set_tray_color(tower, color)
+	)
 	add_child(_ui)
+	TowerBuilderScript.set_tray_color(tower, _ui.tray_color.color)
+	_set_dice_colors(_ui.dice_color.color, _ui.markings_color.color)
+
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager:
+		audio_manager.start_background_music()
 
 	_finish_timer = Timer.new()
 	_finish_timer.one_shot = true
@@ -130,6 +142,8 @@ func _roll(
 	_last_counts = counts.duplicate()
 	_last_physics = physics_enabled
 	_last_audio = audio_enabled
+	_current_dice_color = dice_color
+	_current_markings_color = markings_color
 	_clear_dice()
 	var audio_manager := get_node_or_null("/root/AudioManager")
 	if audio_enabled and audio_manager:
@@ -159,7 +173,7 @@ func _roll(
 		var die_type := spawn_types[index]
 		var spawn_slot := spawn_slots[index]
 		var die := DIE_SCRIPT.new()
-		die.configure(die_type, physics_enabled, dice_color, markings_color)
+		die.configure(die_type, physics_enabled, _current_dice_color, _current_markings_color)
 		die.audio_enabled = audio_enabled
 		var spawn_margin := die.size_radius() + 0.25
 		var spawn_position := TRAY_OFFSET + Vector3(
@@ -191,6 +205,12 @@ func _roll(
 	if physics_enabled and not _pending_drops.is_empty():
 		_drop_timer.start(DROP_BATCH_INTERVAL)
 	_finish_timer.start(_roll_duration(spawn_types.size(), physics_enabled))
+
+func _set_dice_colors(paint_color: Color, ink_color: Color) -> void:
+	_current_dice_color = paint_color
+	_current_markings_color = ink_color
+	for die in _dice:
+		die.set_colors(paint_color, ink_color)
 
 func _roll_duration(die_count: int, physics_enabled: bool) -> float:
 	if not physics_enabled:

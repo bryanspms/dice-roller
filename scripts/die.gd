@@ -15,6 +15,9 @@ var _face_markings: Array[Dictionary] = []
 var face_index := 0
 var _presented := false
 var _hover_callout: Label3D
+var _body_material: StandardMaterial3D
+var _marking_materials: Array[StandardMaterial3D] = []
+var _number_labels: Array[Label3D] = []
 var dice_color := Color(0.74, 0.08, 0.12)
 var markings_color := Color.BLACK
 
@@ -61,10 +64,10 @@ func _ready() -> void:
 	var mesh_instance := MeshInstance3D.new()
 	_mesh = MeshFactory.create_mesh(die_type, size_radius())
 	mesh_instance.mesh = _mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = dice_color
-	material.roughness = 0.42
-	mesh_instance.material_override = material
+	_body_material = StandardMaterial3D.new()
+	_body_material.albedo_color = dice_color
+	_body_material.roughness = 0.42
+	mesh_instance.material_override = _body_material
 	add_child(mesh_instance)
 
 	var collision := CollisionShape3D.new()
@@ -107,6 +110,17 @@ func configure(
 	face_index = randi_range(0, MeshFactory.sides_for(type_name) - 1)
 	result = MeshFactory.face_value(type_name, face_index)
 	_face_markings.clear()
+
+func set_colors(paint_color: Color, ink_color: Color) -> void:
+	dice_color = paint_color
+	markings_color = ink_color
+	if _body_material:
+		_body_material.albedo_color = paint_color
+	for material in _marking_materials:
+		material.albedo_color = ink_color
+	for label in _number_labels:
+		label.modulate = ink_color
+		label.outline_modulate = ink_color.darkened(0.65)
 
 func reset_for_drop(spawn_position: Vector3) -> void:
 	freeze = true
@@ -267,6 +281,7 @@ func _add_value_ring(center: Vector3, normal: Vector3) -> void:
 	material.albedo_color = markings_color
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	line.material_override = material
+	_marking_materials.append(material)
 	add_child(line)
 
 func _add_number(value: int, center: Vector3, normal: Vector3) -> void:
@@ -281,6 +296,7 @@ func _add_number(value: int, center: Vector3, normal: Vector3) -> void:
 	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	label.position = center + normal * 0.012
 	label.basis = _face_basis(normal)
+	_number_labels.append(label)
 	add_child(label)
 
 func _add_pips(value: int, center: Vector3, normal: Vector3) -> void:
@@ -299,6 +315,7 @@ func _add_pips(value: int, center: Vector3, normal: Vector3) -> void:
 	var pip_material := StandardMaterial3D.new()
 	pip_material.albedo_color = markings_color
 	pip_material.roughness = 0.6
+	_marking_materials.append(pip_material)
 	for offset: Vector2 in PIP_LAYOUTS[value]:
 		var pip := MeshInstance3D.new()
 		var sphere := SphereMesh.new()
