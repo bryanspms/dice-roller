@@ -11,6 +11,7 @@ signal zoom_requested(direction: float)
 signal exit_requested
 signal tray_color_changed(color: Color)
 signal dice_colors_changed(dice_color: Color, markings_color: Color)
+signal background_video_changed(id: String)
 
 const TOWER_BUILDER := preload("res://scripts/tower_builder.gd")
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
@@ -28,6 +29,14 @@ const DEFAULT_DICE_COLOR := Color(0.74, 0.08, 0.12)
 const DEFAULT_MARKINGS_COLOR := Color.BLACK
 const DEFAULT_TRAY_COLOR := TOWER_BUILDER.DEFAULT_TRAY_COLOR
 const DEFAULT_MUSIC_VOLUME := 0.5
+const BACKGROUND_VIDEOS := {
+	"none": {"label": "None", "path": ""},
+	"clouds": {"label": "Clouds", "path": "res://assets/video/clouds.ogv"},
+	"star_field": {"label": "Star field", "path": "res://assets/video/star-field.ogv"},
+	"mountain_flight": {"label": "Mountain flight", "path": "res://assets/video/mountain-flight.ogv"},
+	"ocean_shore": {"label": "Ocean shore", "path": "res://assets/video/ocean-shore.ogv"},
+	"nebula": {"label": "Nebula", "path": "res://assets/video/nebula.ogv"},
+}
 var spinners: Dictionary = {}
 var _status: Label
 var _roll_button: Button
@@ -38,6 +47,7 @@ var dice_color: ColorPickerButton
 var markings_color: ColorPickerButton
 var tray_color: ColorPickerButton
 var music_volume: HSlider
+var background_video: OptionButton
 
 func _ready() -> void:
 	var panel := PanelContainer.new()
@@ -168,6 +178,20 @@ func _ready() -> void:
 	tray_color = _add_color_picker(root, "Tray", DEFAULT_TRAY_COLOR)
 	tray_color.color_changed.connect(tray_color_changed.emit)
 
+	var background_row := HBoxContainer.new()
+	var background_label := Label.new()
+	background_label.text = "BG Video"
+	background_label.custom_minimum_size.x = 110
+	background_row.add_child(background_label)
+	background_video = OptionButton.new()
+	background_video.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for id: String in BACKGROUND_VIDEOS:
+		background_video.add_item(BACKGROUND_VIDEOS[id]["label"])
+		background_video.set_item_metadata(background_video.item_count - 1, id)
+	background_video.item_selected.connect(_on_background_video_selected)
+	background_row.add_child(background_video)
+	root.add_child(background_row)
+
 	var zoom := HBoxContainer.new()
 	zoom.alignment = BoxContainer.ALIGNMENT_CENTER
 	var zoom_out := Button.new()
@@ -280,6 +304,19 @@ func _reset_counts() -> void:
 func _emit_dice_colors(_color: Color) -> void:
 	dice_colors_changed.emit(dice_color.color, markings_color.color)
 
+func _on_background_video_selected(index: int) -> void:
+	var id: String = background_video.get_item_metadata(index)
+	background_video_changed.emit(id)
+	var config := ConfigFile.new()
+	var error := config.load(SAVE_PATH)
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_error("Could not load preferences from %s: %s" % [SAVE_PATH, error_string(error)])
+		return
+	config.set_value("appearance", "background_video", id)
+	error = config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save background video to %s: %s" % [SAVE_PATH, error_string(error)])
+
 func _set_music_volume(value: float) -> void:
 	var audio_manager := get_node_or_null("/root/AudioManager")
 	if audio_manager:
@@ -361,6 +398,15 @@ func _load_preferences() -> void:
 		markings_color.color = saved_markings_color
 	if saved_tray_color is Color:
 		tray_color.color = saved_tray_color
+	var saved_background: Variant = config.get_value("appearance", "background_video", "none")
+	var background_found := false
+	for index in range(background_video.item_count):
+		if background_video.get_item_metadata(index) == saved_background:
+			background_video.select(index)
+			background_found = true
+			break
+	if not background_found:
+		push_warning("Unknown background video preference: %s" % str(saved_background))
 	music_volume.value = clampf(
 		float(config.get_value("audio", "music_volume", DEFAULT_MUSIC_VOLUME)),
 		0.0,

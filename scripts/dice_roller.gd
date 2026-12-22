@@ -27,6 +27,8 @@ var _ui: CanvasLayer
 var _dice: Array[Die] = []
 var _camera: Camera3D
 var _light: DirectionalLight3D
+var _background_video: VideoStreamPlayer
+var _background_credit: PanelContainer
 var _roll_camera_position := Vector3.ZERO
 var _roll_camera_basis := Basis.IDENTITY
 var _roll_camera_fov := 75.0
@@ -39,6 +41,7 @@ var _last_physics := true
 var _last_audio := true
 var _roll_active := false
 var _auto_zoom_active := false
+var _showing_results := false
 var _roll_request_id := 0
 var _fall_times: Dictionary = {}
 var _pending_drops: Array[Die] = []
@@ -57,10 +60,16 @@ func _ready() -> void:
 	_ui.zoom_requested.connect(_zoom_camera)
 	_ui.exit_requested.connect(_exit)
 	_ui.dice_colors_changed.connect(_set_dice_colors)
+	_ui.background_video_changed.connect(_set_background_video)
 	_ui.tray_color_changed.connect(func(color: Color) -> void:
 		TowerBuilderScript.set_tray_color(tower, color)
 	)
 	add_child(_ui)
+	var panel := _ui.get_child(0) as Control
+	panel.resized.connect(_position_background_credit)
+	get_viewport().size_changed.connect(_position_background_credit)
+	_position_background_credit()
+	_set_background_video(_ui.background_video.get_selected_metadata())
 	TowerBuilderScript.set_tray_color(tower, _ui.tray_color.color)
 	_set_dice_colors(_ui.dice_color.color, _ui.markings_color.color)
 
@@ -121,13 +130,75 @@ func _build_environment() -> void:
 
 	var world := WorldEnvironment.new()
 	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.04, 0.06, 0.09)
+	environment.background_mode = Environment.BG_CANVAS
+	environment.background_canvas_max_layer = -1
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.45, 0.55, 0.68)
 	environment.ambient_light_energy = 0.8
 	world.environment = environment
 	add_child(world)
+
+	var background := CanvasLayer.new()
+	background.layer = -1
+	add_child(background)
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background.add_child(black)
+	_background_video = VideoStreamPlayer.new()
+	_background_video.expand = true
+	_background_video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_background_video.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_background_video.finished.connect(func() -> void: _background_video.play())
+	background.add_child(_background_video)
+
+	var credit_layer := CanvasLayer.new()
+	credit_layer.layer = 0
+	add_child(credit_layer)
+	_background_credit = PanelContainer.new()
+	_background_credit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_background_credit.anchor_right = 1.0
+	_background_credit.offset_bottom = 105
+	credit_layer.add_child(_background_credit)
+	var credit_style := StyleBoxFlat.new()
+	credit_style.bg_color = Color.BLACK
+	_background_credit.add_theme_stylebox_override("panel", credit_style)
+	var credit := Label.new()
+	credit.text = "NASA, ESA, and F. Summers, G. Bacon, Z. Levay, J. DePasquale,\n" \
+		+ "L. Hustak, L. Frattare, M. Robberto (STScI), R. Hurt (Caltech/IPAC)\n" \
+		+ "Acknowledgement: R. Gendler\n" \
+		+ "CC BY 4.0 | Edited for looping | esahubble.org/videos/hubblecast106b/"
+	credit.add_theme_font_size_override("font_size", 12)
+	credit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_background_credit.add_child(credit)
+	_background_credit.hide()
+
+func _position_background_credit() -> void:
+	var viewport_width := get_viewport().get_visible_rect().size.x
+	var panel := _ui.get_child(0) as Control
+	var panel_right := panel.position.x + panel.size.x
+	_background_credit.offset_left = minf(
+		maxf(viewport_width * 0.30, panel_right), viewport_width * 0.60
+	)
+
+func _set_background_video(id: String) -> void:
+	_background_video.stop()
+	_background_video.visible = false
+	_background_credit.visible = false
+	var path: String = UI_SCRIPT.BACKGROUND_VIDEOS[id]["path"]
+	if path.is_empty() or (_showing_results and id == "nebula"):
+		_background_video.stream = null
+		return
+	var stream := load(path) as VideoStream
+	if stream == null:
+		push_error("Could not load background video: %s" % path)
+		return
+	_background_video.stream = stream
+	_background_video.visible = true
+	_background_credit.visible = id == "nebula"
+	_background_video.play()
 
 func _roll(
 	counts: Dictionary,
@@ -283,6 +354,9 @@ func _finish_roll() -> void:
 				return
 	_roll_active = false
 	_auto_zoom_active = false
+	_showing_results = true
+	if _ui.background_video.get_selected_metadata() == "nebula":
+		_set_background_video("nebula")
 	_arrange_settled_dice()
 	_ui.set_result(_dice)
 	var audio_manager := get_node_or_null("/root/AudioManager")
@@ -362,6 +436,10 @@ func _frame_result_group() -> void:
 	_light.look_at_from_position(TRAY_OFFSET + Vector3.UP * 12.0, TRAY_OFFSET, Vector3.FORWARD)
 
 func _restore_roll_view() -> void:
+	var restore_nebula: bool = _showing_results and _ui.background_video.get_selected_metadata() == "nebula"
+	_showing_results = false
+	if restore_nebula:
+		_set_background_video("nebula")
 	_auto_zoom_active = false
 	_camera.global_position = _roll_camera_position
 	_camera.global_basis = _roll_camera_basis

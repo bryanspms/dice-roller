@@ -169,6 +169,8 @@ func _run_test() -> void:
 	if die_events[0] == 0:
 		_fail("A touch tap did not reach a die in the results view.")
 		return
+	main._finish_timer.stop()
+	main._restore_roll_view()
 
 	view.size = Vector2(600, 300)
 	await process_frame
@@ -202,6 +204,61 @@ func _run_test() -> void:
 		_fail("The music slider did not respond to touch.")
 		return
 	slider.value = initial_volume
+
+	var background_selector: OptionButton = main._ui.background_video
+	var original_background := background_selector.selected
+	background_selector.select(0)
+	background_selector.item_selected.emit(0)
+	scroll.ensure_control_visible(background_selector)
+	await process_frame
+	await process_frame
+	var background_position := background_selector.get_global_rect().get_center()
+	_touch(0, background_position, true)
+	_touch(0, background_position, false)
+	await process_frame
+	var background_popup := background_selector.get_popup()
+	if not background_popup.visible:
+		_fail("The background selector did not open from a touch tap.")
+		return
+	var nebula_index := -1
+	for index in range(background_selector.item_count):
+		if background_selector.get_item_metadata(index) == "nebula":
+			nebula_index = index
+			break
+	if nebula_index < 0:
+		_fail("The nebula option is missing.")
+		return
+	var nebula_position := Vector2(background_popup.position) + Vector2(
+		background_popup.size.x * 0.5,
+		background_popup.size.y * (float(nebula_index) + 0.5) / background_popup.item_count
+	)
+	_touch(0, nebula_position, true)
+	_touch(0, nebula_position, false)
+	await process_frame
+	if background_selector.get_selected_metadata() != "nebula" or not main._background_video.is_playing() \
+			or not main._background_credit.visible:
+		_fail("A touch tap did not select the credited nebula background.")
+		return
+	if main._background_credit.get_global_rect().position.x < panel.get_global_rect().end.x:
+		_fail("The nebula credit overlaps the small-screen menu.")
+		return
+	if DisplayServer.get_name() != "headless":
+		await create_timer(0.75).timeout
+		await RenderingServer.frame_post_draw
+		var background_image := content.get_texture().get_image()
+		await create_timer(0.75).timeout
+		await RenderingServer.frame_post_draw
+		var later_image := content.get_texture().get_image()
+		var moving_pixels := 0
+		for y in range(115, 200, 3):
+			for x in range(400, 590, 3):
+				if not background_image.get_pixel(x, y).is_equal_approx(later_image.get_pixel(x, y)):
+					moving_pixels += 1
+		if moving_pixels < 10:
+			_fail("The nebula did not animate in the touch view.")
+			return
+	background_selector.select(original_background)
+	background_selector.item_selected.emit(original_background)
 
 	scroll.ensure_control_visible(main._ui.tray_color)
 	await process_frame
