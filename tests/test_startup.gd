@@ -52,6 +52,70 @@ func _run_test() -> void:
 		_fail(main, "Manual zoom did not take control from automatic zoom.")
 		return
 	main._restore_roll_view()
+	var tray_mesh := main.get_node("DiceTower/Tray").get_child(0) as MeshInstance3D
+	var tray_material := tray_mesh.material_override as StandardMaterial3D
+	var lip_mesh := main.get_node("DiceTower/BackLip").get_child(0) as MeshInstance3D
+	var lip_material := lip_mesh.material_override as StandardMaterial3D
+	var selected_tray_color := Color(0.6, 0.2, 0.7)
+	main._ui.tray_color.color = selected_tray_color
+	main._ui.tray_color.color_changed.emit(selected_tray_color)
+	if not tray_material.albedo_color.is_equal_approx(selected_tray_color):
+		_fail(main, "Changing the tray color did not update the tray.")
+		return
+	for lip_name in ["BackLip", "LeftLip", "RightLip", "FrontLip"]:
+		var rim_mesh := main.get_node("DiceTower/" + lip_name).get_child(0) as MeshInstance3D
+		var rim_material := rim_mesh.material_override as StandardMaterial3D
+		if rim_material.albedo_color.r <= 0.3 or rim_material.albedo_color.b <= 0.4 \
+				or rim_material.albedo_color.g >= 0.2:
+			_fail(main, "Changing the tray color did not update the tray rim.")
+			return
+	var saved_tray_preferences := ConfigFile.new()
+	if saved_tray_preferences.load(main._ui.SAVE_PATH) != OK or not (
+		saved_tray_preferences.get_value("appearance", "tray_color", Color.TRANSPARENT) as Color
+	).is_equal_approx(selected_tray_color):
+		_fail(main, "The selected tray color was not persisted.")
+		return
+	var restarted := MAIN_SCENE.instantiate()
+	root.add_child(restarted)
+	var reloaded_mesh := restarted.get_node("DiceTower/Tray").get_child(0) as MeshInstance3D
+	var reloaded_material := reloaded_mesh.material_override as StandardMaterial3D
+	if not restarted._ui.tray_color.color.is_equal_approx(selected_tray_color) \
+			or not reloaded_material.albedo_color.is_equal_approx(selected_tray_color):
+		restarted.free()
+		_fail(main, "The saved tray color was not restored on startup.")
+		return
+	restarted.free()
+	main._camera.make_current()
+	saved_tray_preferences.erase_section_key("appearance", "tray_color")
+	if saved_tray_preferences.save(main._ui.SAVE_PATH) != OK:
+		_fail(main, "Could not prepare legacy preferences.")
+		return
+	var legacy := MAIN_SCENE.instantiate()
+	root.add_child(legacy)
+	var legacy_mesh := legacy.get_node("DiceTower/Tray").get_child(0) as MeshInstance3D
+	var legacy_material := legacy_mesh.material_override as StandardMaterial3D
+	if not legacy._ui.tray_color.color.is_equal_approx(main._ui.DEFAULT_TRAY_COLOR) \
+			or not legacy_material.albedo_color.is_equal_approx(main._ui.DEFAULT_TRAY_COLOR):
+		legacy.free()
+		_fail(main, "Older preferences did not fall back to the default tray color.")
+		return
+	legacy.free()
+	main._camera.make_current()
+	main._ui._save_colors(selected_tray_color)
+	main._roll({"d6": 1}, false, false)
+	main._finish_roll()
+	if main._camera.projection != Camera3D.PROJECTION_ORTHOGONAL \
+			or not tray_material.albedo_color.is_equal_approx(selected_tray_color):
+		_fail(main, "The results view did not retain the selected tray color.")
+		return
+	var results_tray_color := Color(0.2, 0.4, 0.8)
+	main._ui.tray_color.color = results_tray_color
+	main._ui.tray_color.color_changed.emit(results_tray_color)
+	if not tray_material.albedo_color.is_equal_approx(results_tray_color):
+		_fail(main, "Changing the tray color did not update the results view.")
+		return
+	main._clear_dice()
+	main._restore_roll_view()
 	main._ui.dice_color.color = Color.BLUE
 	main._ui.markings_color.color = Color.WHITE
 	main._ui._reset_counts()
@@ -60,6 +124,16 @@ func _run_test() -> void:
 		return
 	if main._ui.markings_color.color != main._ui.DEFAULT_MARKINGS_COLOR:
 		_fail(main, "Reset did not restore the default markings color.")
+		return
+	if not main._ui.tray_color.color.is_equal_approx(main._ui.DEFAULT_TRAY_COLOR) \
+			or not tray_material.albedo_color.is_equal_approx(main._ui.DEFAULT_TRAY_COLOR) \
+			or not lip_material.albedo_color.is_equal_approx(main.TowerBuilderScript.DEFAULT_LIP_COLOR):
+		_fail(main, "Reset did not restore the default tray colors.")
+		return
+	saved_tray_preferences.load(main._ui.SAVE_PATH)
+	if not (saved_tray_preferences.get_value("appearance", "tray_color", Color.TRANSPARENT) as Color).is_equal_approx(
+			main._ui.DEFAULT_TRAY_COLOR):
+		_fail(main, "Reset did not persist the default tray color.")
 		return
 	var original_music_volume: float = main._ui.music_volume.value
 	main._ui._set_music_volume(27.0)
@@ -110,6 +184,11 @@ func _run_test() -> void:
 			_fail(main, "Startup scene rendered an empty window.")
 			return
 	main.free()
+	var audio_manager := root.get_node_or_null("AudioManager")
+	if audio_manager:
+		audio_manager._music.stop()
+		audio_manager._music.stream = null
+		await create_timer(0.25).timeout
 	print("Startup scene checks passed.")
 	quit()
 

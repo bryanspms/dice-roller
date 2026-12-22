@@ -25,12 +25,11 @@ func _ready() -> void:
 	)
 	_music.volume_db = linear_to_db(_music_volume)
 	_music.stream.loop = true
-	if DisplayServer.get_name() != "headless":
-		_music.play()
 	_shake = _add_player("res://audio/shake-dice.wav")
 	_shake.finished.connect(func() -> void: shake_finished.emit())
 	_win = _add_player("res://audio/win.wav")
 	_lose = _add_player("res://audio/lose.wav")
+	_lose.volume_db = linear_to_db(0.675)
 	for _i in range(COLLISION_POOL_SIZE):
 		_collision_players.append(_add_player("res://audio/dice_roll.wav"))
 
@@ -55,6 +54,10 @@ func set_music_enabled(enabled: bool) -> void:
 			_music.play()
 	else:
 		_music.stream_paused = true
+
+func start_background_music() -> void:
+	if _music_enabled:
+		set_music_enabled(true)
 
 func play_win() -> void:
 	if not _music_enabled:

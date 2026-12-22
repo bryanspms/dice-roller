@@ -9,7 +9,10 @@ signal roll_requested(
 )
 signal zoom_requested(direction: float)
 signal exit_requested
+signal tray_color_changed(color: Color)
+signal dice_colors_changed(dice_color: Color, markings_color: Color)
 
+const TOWER_BUILDER := preload("res://scripts/tower_builder.gd")
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
 const DIE_SHAPES := {
 	"d4": "Tetrahedron",
@@ -23,6 +26,7 @@ const DIE_SHAPES := {
 const SAVE_PATH := "user://dice_counts.cfg"
 const DEFAULT_DICE_COLOR := Color(0.74, 0.08, 0.12)
 const DEFAULT_MARKINGS_COLOR := Color.BLACK
+const DEFAULT_TRAY_COLOR := TOWER_BUILDER.DEFAULT_TRAY_COLOR
 const DEFAULT_MUSIC_VOLUME := 0.5
 var spinners: Dictionary = {}
 var _status: Label
@@ -32,6 +36,7 @@ var _audio: CheckBox
 var _background_music: CheckBox
 var dice_color: ColorPickerButton
 var markings_color: ColorPickerButton
+var tray_color: ColorPickerButton
 var music_volume: HSlider
 
 func _ready() -> void:
@@ -152,12 +157,16 @@ func _ready() -> void:
 	root.add_child(music_row)
 
 	var color_title := Label.new()
-	color_title.text = "Dice Colors"
+	color_title.text = "Colors"
 	color_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(color_title)
 
 	dice_color = _add_color_picker(root, "Dice", DEFAULT_DICE_COLOR)
 	markings_color = _add_color_picker(root, "Pips / Font", DEFAULT_MARKINGS_COLOR)
+	dice_color.color_changed.connect(_emit_dice_colors)
+	markings_color.color_changed.connect(_emit_dice_colors)
+	tray_color = _add_color_picker(root, "Tray", DEFAULT_TRAY_COLOR)
+	tray_color.color_changed.connect(tray_color_changed.emit)
 
 	var zoom := HBoxContainer.new()
 	zoom.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -263,7 +272,13 @@ func _reset_counts() -> void:
 		spinner.value = 0
 	dice_color.color = DEFAULT_DICE_COLOR
 	markings_color.color = DEFAULT_MARKINGS_COLOR
+	tray_color.color = DEFAULT_TRAY_COLOR
+	_emit_dice_colors(DEFAULT_DICE_COLOR)
+	tray_color_changed.emit(tray_color.color)
 	_save_colors(DEFAULT_DICE_COLOR)
+
+func _emit_dice_colors(_color: Color) -> void:
+	dice_colors_changed.emit(dice_color.color, markings_color.color)
 
 func _set_music_volume(value: float) -> void:
 	var audio_manager := get_node_or_null("/root/AudioManager")
@@ -312,6 +327,7 @@ func _save_colors(_unused: Color) -> void:
 	config.load(SAVE_PATH)
 	config.set_value("appearance", "dice_color", dice_color.color)
 	config.set_value("appearance", "markings_color", markings_color.color)
+	config.set_value("appearance", "tray_color", tray_color.color)
 	var error := config.save(SAVE_PATH)
 	if error != OK:
 		push_error("Could not save dice colors to %s: %s" % [SAVE_PATH, error_string(error)])
@@ -336,10 +352,15 @@ func _load_preferences() -> void:
 	var saved_markings_color: Variant = config.get_value(
 		"appearance", "markings_color", DEFAULT_MARKINGS_COLOR
 	)
+	var saved_tray_color: Variant = config.get_value(
+		"appearance", "tray_color", DEFAULT_TRAY_COLOR
+	)
 	if saved_dice_color is Color:
 		dice_color.color = saved_dice_color
 	if saved_markings_color is Color:
 		markings_color.color = saved_markings_color
+	if saved_tray_color is Color:
+		tray_color.color = saved_tray_color
 	music_volume.value = clampf(
 		float(config.get_value("audio", "music_volume", DEFAULT_MUSIC_VOLUME)),
 		0.0,

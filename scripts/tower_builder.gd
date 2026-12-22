@@ -3,17 +3,31 @@ extends RefCounted
 
 const TRAY_THICKNESS := 0.4
 const TRAY_SIZE := Vector2(18.0, 14.0)
+const DEFAULT_TRAY_COLOR := Color(0.08, 0.28, 0.14)
+const DEFAULT_LIP_COLOR := Color(0.05, 0.18, 0.09)
 
 static func build(parent: Node3D) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DiceTower"
 	parent.add_child(root)
-	_add_box(root, "Tray", Vector3(TRAY_SIZE.x, TRAY_THICKNESS, TRAY_SIZE.y), Vector3(0, -TRAY_THICKNESS / 2.0, 0), Color(0.08, 0.28, 0.14))
-	_add_box(root, "BackLip", Vector3(18, 1.25, 0.2), Vector3(0, 0.55, -6.9), Color(0.05, 0.18, 0.09))
-	_add_box(root, "LeftLip", Vector3(0.2, 1.25, 13.6), Vector3(-8.9, 0.55, 0), Color(0.05, 0.18, 0.09))
-	_add_box(root, "RightLip", Vector3(0.2, 1.25, 13.6), Vector3(8.9, 0.55, 0), Color(0.05, 0.18, 0.09))
-	_add_box(root, "FrontLip", Vector3(18, 1.25, 0.2), Vector3(0, 0.55, 6.9), Color(0.05, 0.18, 0.09))
+	_add_box(root, "Tray", Vector3(TRAY_SIZE.x, TRAY_THICKNESS, TRAY_SIZE.y), Vector3(0, -TRAY_THICKNESS / 2.0, 0), DEFAULT_TRAY_COLOR)
+	_add_box(root, "BackLip", Vector3(18, 1.25, 0.2), Vector3(0, 0.55, -6.9), DEFAULT_LIP_COLOR)
+	_add_box(root, "LeftLip", Vector3(0.2, 1.25, 13.6), Vector3(-8.9, 0.55, 0), DEFAULT_LIP_COLOR)
+	_add_box(root, "RightLip", Vector3(0.2, 1.25, 13.6), Vector3(8.9, 0.55, 0), DEFAULT_LIP_COLOR)
+	_add_box(root, "FrontLip", Vector3(18, 1.25, 0.2), Vector3(0, 0.55, 6.9), DEFAULT_LIP_COLOR)
 	return root
+
+static func set_tray_color(root: Node3D, color: Color) -> void:
+	var lip_color := Color(
+		color.r * DEFAULT_LIP_COLOR.r / DEFAULT_TRAY_COLOR.r,
+		color.g * DEFAULT_LIP_COLOR.g / DEFAULT_TRAY_COLOR.g,
+		color.b * DEFAULT_LIP_COLOR.b / DEFAULT_TRAY_COLOR.b,
+	)
+	for node_name in ["Tray", "BackLip", "LeftLip", "RightLip", "FrontLip"]:
+		var body := root.get_node(node_name)
+		var mesh := body.get_child(0) as MeshInstance3D
+		var material := mesh.material_override as StandardMaterial3D
+		material.albedo_color = color if node_name == "Tray" else lip_color
 
 static func _add_box(
 	parent: Node3D, node_name: String, size: Vector3, position: Vector3, color: Color

@@ -12,11 +12,13 @@ A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persi
 - Standard relative RPG dice sizing, with a faceted 100-sided d100.
 - Randomized, mixed-type rain drops enter in small staggered batches into a centered containment tray, with collision-safe tray depth, extra settling time for large rolls, collision repulsion, settle handling, and delayed re-drops for fallen dice.
 - Type-grouped result rows sorted by value (a die type can wrap across multiple rows), upward-facing values, hover callouts, and totals.
-- Collapsible, vertically scrollable selection panel for smaller screens; Physics and Sound toggles; Reset restores zero counts and the default red/black dice colors.
-- Persistent color pickers for die bodies and their pips or face lettering.
+- Collapsible, vertically scrollable selection panel for smaller screens; Physics and Sound toggles; Reset restores zero counts and the default dice and tray colors.
+- Persistent color pickers for die bodies, their pips or face lettering, and the tray; color changes apply immediately, including in the results view.
 - Slow automatic zoom as dice fall, with manual zoom during rolls and results using on-screen controls, mouse wheel, or trackpad pinch.
-- Dice counts, die colors, BG Music enabled state, and music volume persist between sessions.
-- Continuous cinematic background music has a persistent **BG Music** switch and volume slider (50% by default). The Sound checkbox controls shake, collision, and result sounds independently. Music ducks during results and fades down on exit; exiting always plays `lose.wav` before closing.
+- On touchscreens, pinch to magnify the entire app and drag to pan; the selection panel remains scrollable.
+- Dice counts, dice and tray colors, BG Music enabled state, and music volume persist between sessions.
+- An opening cinematic plays at startup; select **Skip** or press Escape to go directly to the dice roller.
+- Continuous cinematic background music has a persistent **BG Music** switch and volume slider (50% by default). The Sound checkbox controls shake, collision, and result sounds independently. Music ducks during results and fades down on exit; exiting always plays `lose.wav` at 67.5% volume before closing.
 - Godot 4 Compatibility renderer.
 
 ## Screenshots
@@ -39,23 +41,29 @@ Click an image to open its full-size capture.
 
 1. Choose 0–10 dice of each available type.
 2. Optionally disable Physics for an immediate arranged roll or disable Sound for shake, collision, and result effects.
-3. Each die label includes its geometric shape name. Select the die body and pip/face-font colors.
+3. Each die label includes its geometric shape name. Select the die body, pip/face-font, and tray colors.
 4. Use **BG Music** to enable or disable background music. When enabled, its adjacent slider sets the volume from 0–100%; when disabled, the slider is inactive.
 5. Select **Roll Dice**. With Sound enabled, the cup-shake clip plays in full first, then dice fall in staggered batches.
 6. Review the sorted values and grand total after the dice settle.
 
-Zoom with the on-screen magnifier buttons, mouse wheel, or trackpad pinch. Hover over a settled die to view its type and result. Reset clears all counts and restores red dice with black indicators.
+Zoom with the on-screen magnifier buttons, mouse wheel, or trackpad pinch. Hover over a settled die to view its type and result. Reset clears all counts and restores red dice with black indicators and a green tray.
+
+On a touchscreen, pinch anywhere to zoom the entire app, including its controls.
+Drag outside the selection panel to pan the magnified view, or move two fingers
+together to pan from anywhere. Drag inside the panel to scroll its controls.
+Tap outside an open color picker to close it.
+The on-screen magnifier buttons still adjust the dice camera separately.
 
 ## Installation
 
 ### Download and extract the builds
 
 1. Open the project's [`Deployment` folder on GitHub](https://github.com/bryanspms/dice-roller/tree/main/Deployment).
-2. Download all six archive parts into the same folder: `DiceRoller.z01`, `DiceRoller.z02`, `DiceRoller.z03`, `DiceRoller.z04`, `DiceRoller.z05`, and `DiceRoller.zip`. The `.zip` file alone is not the complete archive.
+2. Download all eight archive parts into the same folder: `DiceRoller.z01`, `DiceRoller.z02`, `DiceRoller.z03`, `DiceRoller.z04`, `DiceRoller.z05`, `DiceRoller.z06`, `DiceRoller.z07`, and `DiceRoller.zip`. The `.zip` file alone is not the complete archive.
 3. Install [7-Zip](https://www.7-zip.org/) on Windows, or install the `7z` command-line tool on Linux. On Android, use an archive app that supports split ZIP archives, or extract the archive on a computer and transfer the APK to your device.
-4. Extract `DiceRoller.zip` to a folder named `DiceRoller`, keeping all six parts together:
+4. Extract `DiceRoller.zip` to a folder named `DiceRoller`, keeping all eight parts together:
    - **Windows:** In 7-Zip, select `DiceRoller.zip` and choose **Extract to `DiceRoller\`**.
-   - **Linux:** From the folder containing the six parts, run `7z x DiceRoller.zip -oDiceRoller`.
+   - **Linux:** From the folder containing the eight parts, run `7z x DiceRoller.zip -oDiceRoller`.
    - **Android:** Open `DiceRoller.zip` in the archive app and extract it.
 
    The archive contains `linux/`, `windows/`, and `Android/` folders.
@@ -84,6 +92,25 @@ chmod +x dice-roller_linux.x86_64
 
 The Linux export targets x86-64. A Vulkan/OpenGL-capable display and desktop audio service are recommended.
 
+To add an application-menu launcher, save the project's
+[`assets/app_icon/dice-roller.png`](assets/app_icon/dice-roller.png) alongside the
+executable, then create `~/.local/share/applications/dice-roller.desktop` with
+the following contents. Replace both example paths with the actual absolute
+paths to the executable and PNG:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Dice Roller
+Exec="/home/your-user/DiceRoller/linux/dice-roller_linux.x86_64"
+Icon=/home/your-user/DiceRoller/linux/dice-roller.png
+Terminal=false
+Categories=Game;
+```
+
+For a desktop shortcut, copy that file to your desktop and mark it executable
+or trusted if your desktop environment requires it.
+
 ### Android
 
 1. From the extracted `Android` folder, copy `dice-roller.apk` to your device. The `dice-roller.apk.idsig` file is not needed for a normal APK installation.
@@ -103,9 +130,14 @@ godot --path /path/to/dice-roller
 
 The project uses the Compatibility renderer and has no package-manager dependencies. A working Godot installation, compatible graphics drivers, and an available audio device are required.
 
+The application icon assets are derived from `dice-roller.jpeg`. The Windows
+and Android export presets use their platform-specific versions; Linux launchers
+can use the PNG as described above. Changes to the icon require new exports;
+the existing deployment archives are not updated automatically.
+
 ## Saved preferences
 
-Dice counts are saved after each roll, while colors, music volume, and the BG Music enabled state are saved as soon as they change. Reset clears counts and persists the default red/black colors; it does not reset audio preferences. Godot stores preferences in the platform's user-data directory for **Dice Roller**, not in the application folder:
+Dice counts are saved after each roll, while colors, music volume, and the BG Music enabled state are saved as soon as they change. Reset clears counts and persists the default red/black dice and green tray colors; it does not reset audio preferences. Godot stores preferences in the platform's user-data directory for **Dice Roller**, not in the application folder:
 
 - Windows: `%APPDATA%\Godot\app_userdata\Dice Roller`
 - Linux: `~/.local/share/godot/app_userdata/Dice Roller`
@@ -113,7 +145,10 @@ Dice counts are saved after each roll, while colors, music volume, and the BG Mu
 
 ## Structure
 
-- `scenes/main.tscn`: Minimal startup scene.
+- `scenes/opening.tscn`: Startup cinematic and skip control.
+- `scenes/main.tscn`: Main dice roller scene.
+- `scenes/touch_main.tscn` and `scripts/touch_view.gd`: Whole-app touch magnification and panning.
+- `assets/video/`: Godot-compatible opening cinematic, converted from the supplied MP4.
 - `scripts/dice_roller.gd`: Environment, staggered drops, shake sequencing, timed roll completion, result layout, camera zoom, and lighting.
 - `scripts/gui.gd`: Persistent selections/colors/volume, responsive scrolling controls, icons, zoom controls, and result totals.
 - `scripts/die.gd`: Die physics, scattering, velocity-based settling, result-face alignment, configurable markings, hover callouts, and mesh footprints.
@@ -122,6 +157,7 @@ Dice counts are saved after each roll, while colors, music volume, and the BG Mu
 - `scripts/audio_manager.gd`: Persistent-volume background music, result/exit ducking, shake, win, exit, and pooled collision playback.
 - `audio/`: Background music, shake, collision, win, and exit sounds.
 - `assets/icons/`: SVG interface icons.
+- `assets/app_icon/`: Platform application icons.
 
 ## Verification
 
@@ -129,6 +165,9 @@ Dice counts are saved after each roll, while colors, music volume, and the BG Mu
 godot --headless --editor --path . --quit
 godot --headless --path . --quit-after 3
 godot --headless --path . --script tests/test_startup.gd
+godot --headless --path . --script tests/test_dice_colors.gd
+godot --headless --path . --script tests/test_opening.gd
+godot --headless --path . --script tests/test_touch_view.gd
 godot --headless --path . --script tests/test_d10_geometry.gd
 godot --headless --path . --script tests/test_fallen_dice.gd
 ```
