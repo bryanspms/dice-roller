@@ -56,8 +56,12 @@ func _run_test() -> void:
 	if not _is_main_scene():
 		_fail("The opening video did not open the dice roller.")
 		return
-	if DisplayServer.get_name() != "headless" and audio_manager._music_enabled and not audio_manager._music.playing:
+	if DisplayServer.get_name() != "headless" and audio_manager._music_enabled \
+			and audio_manager._music.stream != null and not audio_manager._music.playing:
 		_fail("Background music did not start after the opening video.")
+		return
+	if audio_manager._music.stream == null and audio_manager._music.playing:
+		_fail("Background music played with None selected.")
 		return
 
 	change_scene_to_file(OPENING_SCENE)

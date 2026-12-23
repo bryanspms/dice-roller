@@ -222,6 +222,31 @@ func _run_test() -> void:
 		return
 	slider.value = initial_volume
 
+	var music_selector: OptionButton = main._ui.music_track
+	var original_music := music_selector.selected
+	music_selector.select(1)
+	music_selector.item_selected.emit(1)
+	scroll.ensure_control_visible(music_selector)
+	await process_frame
+	await process_frame
+	var music_position := music_selector.get_global_rect().get_center()
+	_touch(0, music_position, true)
+	_touch(0, music_position, false)
+	await process_frame
+	var music_popup := music_selector.get_popup()
+	if not music_popup.visible:
+		_fail("The music selector did not open from a touch tap.")
+		return
+	var none_position := Vector2(music_popup.position) + Vector2(music_popup.size.x * 0.5, 12.0)
+	_touch(0, none_position, true)
+	_touch(0, none_position, false)
+	await process_frame
+	if music_selector.get_selected_metadata() != "none":
+		_fail("A touch tap did not select None for background music.")
+		return
+	music_selector.select(original_music)
+	music_selector.item_selected.emit(original_music)
+
 	var transparent: CheckBox = main._ui._transparent
 	var original_transparency := transparent.button_pressed
 	scroll.ensure_control_visible(transparent)

@@ -12,10 +12,10 @@ config_version=5
 
 config/name="Dice Roller"
 config/description="A simple dice rolling game."
-config/version="3.0.2"
+config/version="3.1.0"
 run/main_scene="res://scenes/opening.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
-boot_splash/image="uid://daab7a332ou2x"
+boot_splash/image="uid://ccmqincxcxp31"
 config/icon="res://assets/app_icon/dice-roller.png"
 
 [autoload]
