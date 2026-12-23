@@ -15,3 +15,7 @@ Deployment/DiceRoller/linux/dice-roller_linux.sh
 Deployment/DiceRoller/linux/dice-roller_linux.pck
 Deployment/DiceRoller/android/dice-roller.apk.idsig
 Deployment/DiceRoller/android/dice-roller.apk
+Deployment/DiceRoller/android-Dice-Roller.zip
+Deployment/DiceRoller/linux-Dice-Roller.zip
+.gitignore
+Deployment/DiceRoller/windows-Dice-Roller.zip
