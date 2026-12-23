@@ -17,9 +17,9 @@ A Godot 4 dice roller with procedural polyhedral dice, rigid-body physics, persi
 - A persistent **BG Video** selector offers a black background, looping clouds, a forward-moving star field, a mountain flight, an aerial ocean shore, or a journey through the Orion Nebula.
 - Slow automatic zoom as dice fall, with manual zoom during rolls and results using on-screen controls, mouse wheel, or trackpad pinch.
 - On touchscreens, pinch to magnify the entire app and drag to pan; the selection panel remains scrollable.
-- Dice counts, dice and tray colors, tray transparency, the selected background video, BG Music enabled state, and music volume persist between sessions.
+- Dice counts, dice and tray colors, tray transparency, the selected background video and music track, BG Music enabled state, and music volume persist between sessions.
 - An opening cinematic plays at startup; select **Skip** or press Escape to go directly to the dice roller.
-- Continuous cinematic background music has a persistent **BG Music** switch and volume slider (50% by default). The Sound checkbox controls shake, collision, and result sounds independently. Music ducks during results and fades down on exit; exiting always plays `lose.wav` at 67.5% volume before closing.
+- Choose a looping cinematic track or **None** (the default) below the persistent **BG Music** switch and volume slider (50% by default). The Sound checkbox controls shake, collision, and result sounds independently. Playing music ducks during results and fades down on exit; exiting always plays `lose.wav` at 67.5% volume before closing.
 - Godot 4 Compatibility renderer.
 
 ## Screenshots
@@ -29,6 +29,10 @@ Click an image to open its full-size capture.
 ### Dice selection
 
 <a href="docs/screenshots/01-selection.png"><img src="docs/screenshots/01-selection.png" alt="Dice selection screen with the tray ready for a roll" width="720"></a>
+
+### Background music
+
+<a href="docs/screenshots/04-music.png"><img src="docs/screenshots/04-music.png" alt="Background music dropdown showing the available tracks" width="720"></a>
 
 ### Active roll
 
@@ -43,7 +47,7 @@ Click an image to open its full-size capture.
 1. Choose 0–10 dice of each available type.
 2. Optionally disable Physics for an immediate arranged roll, disable Sound for shake, collision, and result effects, or enable **Transparent** to make the tray nearly transparent without changing collisions.
 3. Each die label includes its geometric shape name. Select the die body, pip/face-font, and tray colors.
-4. Use **BG Music** to enable or disable background music. When enabled, its adjacent slider sets the volume from 0–100%; when disabled, the slider is inactive.
+4. Choose a track or **None** from the **Music** dropdown below **BG Music**. Use **BG Music** to enable or disable playback; its adjacent slider sets the volume from 0–100% and is inactive while music is disabled. A selection made while disabled plays when music is enabled.
 5. Choose **None** (the default black background), **Clouds**, **Star field**, **Mountain flight**, **Ocean shore**, or **Nebula** under **BG Video**. The animation loops behind the tray and menu. Nebula and its required credit are hidden over a black background during results and return when you select **Back** or roll again.
 6. Select **Roll Dice**. With Sound enabled, the cup-shake clip plays in full first, then dice fall in staggered batches.
 7. Review the sorted values and grand total after the dice settle. Select **Back** to return to the empty tray without changing your selections.
@@ -59,6 +63,9 @@ The on-screen magnifier buttons still adjust the dice camera separately.
 ## Installation
 
 ### Download and extract the builds
+
+The currently published deployment archives predate the music selector. Run
+from source below to use it until refreshed builds are published.
 
 1. Open the project's [`Deployment` folder on GitHub](https://github.com/bryanspms/dice-roller/tree/main/Deployment).
 2. Download all ten archive parts into the same folder: `DiceRoller.z01`, `DiceRoller.z02`, `DiceRoller.z03`, `DiceRoller.z04`, `DiceRoller.z05`, `DiceRoller.z06`, `DiceRoller.z07`, `DiceRoller.z08`, `DiceRoller.z09`, and `DiceRoller.zip`. The `.zip` file alone is not the complete archive.
@@ -139,7 +146,7 @@ the existing deployment archives are not updated automatically.
 
 ## Saved preferences
 
-Dice counts are saved after each roll, while colors, tray transparency, the background video, music volume, and the BG Music enabled state are saved as soon as they change. Reset clears counts and persists the default red/black dice and green tray colors; it does not reset transparency, the background video, or audio preferences. Godot stores preferences in the platform's user-data directory for **Dice Roller**, not in the application folder:
+Dice counts are saved after each roll, while colors, tray transparency, the background video, selected music track, music volume, and the BG Music enabled state are saved as soon as they change. Existing preferences without a selected music track default to **None**. Reset clears counts and persists the default red/black dice and green tray colors; it does not reset transparency, the background video, or audio preferences. Godot stores preferences in the platform's user-data directory for **Dice Roller**, not in the application folder:
 
 - Windows: `%APPDATA%\Godot\app_userdata\Dice Roller`
 - Linux: `~/.local/share/godot/app_userdata/Dice Roller`
@@ -179,6 +186,50 @@ Dice counts are saved after each roll, while colors, tray transparency, the back
    to distribute the asset; existing deployment archives are not updated
    automatically.
 
+## Adding or removing background music
+
+The **Music** dropdown is populated from `MUSIC_TRACKS` in
+[`scripts/audio_manager.gd`](scripts/audio_manager.gd). Its order follows the
+registry; `none` must remain the first entry.
+
+### Add a track
+
+1. Choose music licensed for inclusion and redistribution in the application.
+   Place the MP3 file in [`audio/`](audio/). The current player expects MP3
+   resources; it enables looping automatically.
+2. Add an entry to `MUSIC_TRACKS`:
+
+   ```gdscript
+   "my_track": {"label": "My Track - Artist", "path": "res://audio/my-track.mp3"},
+   ```
+
+   Use a unique, stable ID: it is saved in user preferences. Keep existing IDs
+   unchanged when renaming or reordering entries, and keep `none` as the first,
+   empty-path entry. The dropdown uses the entry's `label`.
+3. Open the project in Godot to import the file. Add the track's title, artist,
+   source link, license, and any required attribution to the Attribution
+   section below; update its licensing text if the track has different terms.
+   Check any applicable Content ID restrictions.
+
+### Remove a track
+
+1. Remove its entry from `MUSIC_TRACKS`. Do not remove `none`. A saved ID that
+   no longer exists falls back to **None** and logs a warning; selecting another
+   option saves the new choice.
+2. If the file is no longer used elsewhere, remove its MP3 and corresponding
+   `.import` file from [`audio/`](audio/). Update its attribution below if the
+   track is no longer distributed with the project.
+
+### Verify and distribute
+
+Update the expected dropdown count in
+[`tests/test_music_selection.gd`](tests/test_music_selection.gd) and adjust
+its selection assumptions if fewer than two tracks remain. Run the music and
+touch tests listed below. With a graphical display, select an available track, check
+playback, looping, volume, and restart persistence, and verify removal falls
+back to **None** when applicable. Rebuild and publish the platform exports;
+existing deployment archives do not update automatically.
+
 ## Structure
 
 - `scenes/opening.tscn`: Startup cinematic and skip control.
@@ -190,7 +241,7 @@ Dice counts are saved after each roll, while colors, tray transparency, the back
 - `scripts/die.gd`: Die physics, scattering, velocity-based settling, result-face alignment, configurable markings, hover callouts, and mesh footprints.
 - `scripts/die_mesh_factory.gd`: Geometry, face values, and collision shapes.
 - `scripts/tower_builder.gd`: Large tray and perimeter lip.
-- `scripts/audio_manager.gd`: Persistent-volume background music, result/exit ducking, shake, win, exit, and pooled collision playback.
+- `scripts/audio_manager.gd`: Background music registry and playback, result/exit ducking, shake, win, exit, and pooled collision playback.
 - `audio/`: Background music, shake, collision, win, and exit sounds.
 - `assets/icons/`: SVG interface icons.
 - `assets/app_icon/`: Platform application icons.
@@ -203,6 +254,7 @@ godot --headless --path . --quit-after 3
 godot --headless --path . --script tests/test_startup.gd
 godot --headless --path . --script tests/test_dice_colors.gd
 godot --headless --path . --script tests/test_opening.gd
+godot --headless --path . --script tests/test_music_selection.gd
 godot --headless --path . --script tests/test_touch_view.gd
 godot --headless --path . --script tests/test_background_video.gd
 godot --headless --path . --script tests/test_d10_geometry.gd
@@ -213,6 +265,8 @@ The headless background and touch tests check selection, persistence, and
 playback, but skip rendered-pixel checks. With a graphical display, run
 `godot --path . --script tests/test_background_video.gd` and
 `godot --path . --script tests/test_touch_view.gd` to check rendering too.
+Run `godot --path . --script tests/test_music_selection.gd` with a graphical
+display to check actual music-player start, switch, and resume behavior.
 
 ---
 
@@ -237,6 +291,25 @@ is useful to you, a contribution is greatly appreciated.
 Dice Roller is licensed under the [MIT License](LICENSE). Copyright (c) 2026 by Bryan Price. See the license file for the full terms.
 
 ## <span>Attribution</span>
+
+The background music is from Pixabay, under the
+[Pixabay Content License](https://pixabay.com/service/license-summary/).
+The music is not covered by this project's MIT license. Some tracks are
+registered with Content ID, which can affect recordings or streams of gameplay.
+
+- [Battle Cinematic Heroic Orchestra](https://pixabay.com/music/orchestral-battle-cinematic-heroic-orchestra-586988/) — echoes_of_lumen
+- [Epic Cinematic](https://pixabay.com/music/orchestral-epic-cinematic-636089/) — AtlasAudio
+- [Cinematic - Cinematic Background](https://pixabay.com/music/adventure-cinematic-cinematic-background-617074/) — NastelBom
+- [Cinematic Orchestral (635578)](https://pixabay.com/music/orchestral-cinematic-orchestral-635578/) — AtlasAudio
+- [Cinematic Orchestral (639608)](https://pixabay.com/music/orchestral-cinematic-orchestral-639608/) — AtlasAudio
+- [Suspense Cinematic](https://pixabay.com/music/suspense-suspense-cinematic-633037/) — Sub_Clair
+- [Emotional Cinematic](https://pixabay.com/music/orchestral-emotional-cinematic-640145/) — AtlasAudio
+- [Cinematic - Cinematic Theme](https://pixabay.com/music/build-up-scenes-cinematic-cinematic-theme-617072/) — NastelBom
+- [Cinematic Motivational](https://pixabay.com/music/epic-classical-cinematic-motivational-645573/) — AtlasAudio
+- [Inspired Cinematic](https://pixabay.com/music/orchestral-inspired-cinematic-646753/) — AtlasAudio
+- [Cinematic - Cinematic Music](https://pixabay.com/music/orchestral-cinematic-cinematic-music-641098/) — ikoliks_aj
+- [Inspiring Cinematic Music](https://pixabay.com/music/main-title-inspiring-cinematic-music-409347/) — Tunetank
+- [Cinematic - Cinematic Music](https://pixabay.com/music/suspense-cinematic-cinematic-music-623748/) — NastelBom
 
 The **Nebula** background and its GIF preview are adapted from
 [Flight through Orion Nebula in visible light](https://esahubble.org/videos/hubblecast106b/),

@@ -30,7 +30,7 @@ flowchart LR
     Main -->|creates and arranges| Dice["scripts/die.gd instances"]
     Dice -->|mesh, collision, face data| Factory["scripts/die_mesh_factory.gd"]
     Main -->|shake and result audio| Audio["AudioManager autoload"]
-    UI -->|music enabled and volume| Audio
+    UI -->|music selection, enabled state, and volume| Audio
     Dice -->|collision playback| Audio
     Main -->|set_result| UI
     Main --> Camera["Camera and lighting"]
@@ -93,9 +93,9 @@ sequenceDiagram
 - `scripts/dice_roller.gd` owns the environment and background video player, camera-aware spawn heights, staggered four-die release batches, spreading impulses, fallen-die recovery, roll timing, type-grouped final layout, roll/result zoom, result-camera framing, result lighting, and exit sequencing.
 - `scripts/die.gd` owns rigid-body physics, stronger collision repulsion, non-overlapping velocity-based settling, face orientation, configurable colors, result markings, hover callouts, and mesh footprint calculations.
 - `scripts/die_mesh_factory.gd` owns geometry and collision shapes for d4, d6, d8, d10, d12, d20, and the 100-face d100. It also defines standard relative sizes and face-value mapping.
-- `scripts/gui.gd` owns the collapsible, vertically scrollable menu; shape labels and aligned quantity controls; roll/reset/exit and results Back actions; audio and physics controls; color and transparency settings; background selection and registry; music volume; zoom controls; totals; and persistent preferences in `user://dice_counts.cfg`.
+- `scripts/gui.gd` owns the collapsible, vertically scrollable menu; shape labels and aligned quantity controls; roll/reset/exit and results Back actions; audio and physics controls; color and transparency settings; background selection and registry; music selection and volume; zoom controls; totals; and persistent preferences in `user://dice_counts.cfg`.
 - `scripts/tower_builder.gd` owns the 18×14 containment tray and raised perimeter lips. Its visible tray surface is slightly offset below the collision surface to avoid z-fighting with resting dice. Tray transparency changes mesh materials and shadows only; collision shapes and physics remain unchanged.
-- `scripts/audio_manager.gd` owns looping cinematic background music, persisted volume/enabled state integration, music ducking, full shake playback before drops, pooled collision sounds, result audio, and the exit fade/lose sequence.
+- `scripts/audio_manager.gd` owns the music track registry and looping playback, persisted selection/volume/enabled state integration, music ducking, full shake playback before drops, pooled collision sounds, result audio, and the exit fade/lose sequence.
 
 ## Scene Selection and Touch Input
 
@@ -144,15 +144,17 @@ previews. New videos are added through the registry as described in
 ## Preferences and Exports
 
 The GUI loads `user://dice_counts.cfg` at startup. Dice counts are saved on a
-roll; dice and tray colors, tray transparency, the background ID, music volume, and music enabled
+roll; dice and tray colors, tray transparency, the background ID, music track ID, music volume, and music enabled
 state are saved when changed. The main scene applies the loaded colors and
 background after creating the GUI. A missing or unknown background ID selects
-None; unknown IDs also produce a warning. Reset clears the controls' dice
+None; unknown IDs also produce a warning. A missing or unknown music track ID
+selects None; unknown IDs produce a warning. Music starts after the opening
+only when enabled and a track is selected. Reset clears the controls' dice
 counts and saves the default colors, but leaves transparency, background, and audio settings
 unchanged. Counts are persisted on the next roll.
 
 The Linux, Windows, and Android export presets include project resources,
-including the `.ogv` background videos. New exports and deployment archives
+including the `.ogv` background videos and `.mp3` music tracks. New exports and deployment archives
 must be produced separately after assets change. `tests/test_background_video.gd`
 checks selection, persistence, playback, looping, and graphical rendering;
 `tests/test_touch_view.gd` covers the touch wrapper and background selection.

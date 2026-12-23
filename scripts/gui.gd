@@ -16,6 +16,7 @@ signal background_video_changed(id: String)
 signal back_requested
 
 const TOWER_BUILDER := preload("res://scripts/tower_builder.gd")
+const AUDIO_MANAGER := preload("res://scripts/audio_manager.gd")
 const DIE_TYPES := ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
 const DIE_SHAPES := {
 	"d4": "Tetrahedron",
@@ -51,6 +52,7 @@ var dice_color: ColorPickerButton
 var markings_color: ColorPickerButton
 var tray_color: ColorPickerButton
 var music_volume: HSlider
+var music_track: OptionButton
 var background_video: OptionButton
 
 func _ready() -> void:
@@ -175,6 +177,23 @@ func _ready() -> void:
 	music_volume.value_changed.connect(_set_music_volume)
 	music_row.add_child(music_volume)
 	root.add_child(music_row)
+
+	var track_row := HBoxContainer.new()
+	var track_label := Label.new()
+	track_label.text = "Music"
+	track_label.custom_minimum_size.x = 110
+	track_row.add_child(track_label)
+	music_track = OptionButton.new()
+	music_track.fit_to_longest_item = false
+	music_track.clip_text = true
+	music_track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	music_track.tooltip_text = "Choose background music"
+	for id: String in AUDIO_MANAGER.MUSIC_TRACKS:
+		music_track.add_item(AUDIO_MANAGER.MUSIC_TRACKS[id]["label"])
+		music_track.set_item_metadata(music_track.item_count - 1, id)
+	music_track.item_selected.connect(_on_music_track_selected)
+	track_row.add_child(music_track)
+	root.add_child(track_row)
 
 	var color_title := Label.new()
 	color_title.text = "Colors"
@@ -373,6 +392,22 @@ func _set_music_volume(value: float) -> void:
 	if error != OK:
 		push_error("Could not save music volume to %s: %s" % [SAVE_PATH, error_string(error)])
 
+func _on_music_track_selected(index: int) -> void:
+	var id: String = music_track.get_item_metadata(index)
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager and not audio_manager.set_music_track(id):
+		music_track.select(0)
+		id = "none"
+	var config := ConfigFile.new()
+	var error := config.load(SAVE_PATH)
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_error("Could not load preferences from %s: %s" % [SAVE_PATH, error_string(error)])
+		return
+	config.set_value("audio", "music_track", id)
+	error = config.save(SAVE_PATH)
+	if error != OK:
+		push_error("Could not save music selection to %s: %s" % [SAVE_PATH, error_string(error)])
+
 func _set_background_music_enabled(enabled: bool) -> void:
 	music_volume.editable = enabled
 	var audio_manager := get_node_or_null("/root/AudioManager")
@@ -457,6 +492,19 @@ func _load_preferences() -> void:
 			break
 	if not background_found:
 		push_warning("Unknown background video preference: %s" % str(saved_background))
+	var saved_track := str(config.get_value("audio", "music_track", "none"))
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	var track_found := false
+	for index in range(music_track.item_count):
+		if music_track.get_item_metadata(index) == saved_track:
+			if not audio_manager or audio_manager.set_music_track(saved_track):
+				music_track.select(index)
+			track_found = true
+			break
+	if not track_found:
+		push_warning("Unknown background music preference: %s" % saved_track)
+		if audio_manager:
+			audio_manager.set_music_track("none")
 	music_volume.value = clampf(
 		float(config.get_value("audio", "music_volume", DEFAULT_MUSIC_VOLUME)),
 		0.0,
