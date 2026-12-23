@@ -6,3 +6,12 @@
 # Export artifacts
 Export/
 build/
+Deployment/DiceRoller/windows/dice-roller_windows_x86.pck
+Deployment/DiceRoller/windows/dice-roller_windows_x86.exe
+Deployment/DiceRoller/windows/dice-roller_windows_x86.console.exe
+Deployment/DiceRoller/linux/dice-roller.png
+Deployment/DiceRoller/linux/dice-roller_linux.x86_64
+Deployment/DiceRoller/linux/dice-roller_linux.sh
+Deployment/DiceRoller/linux/dice-roller_linux.pck
+Deployment/DiceRoller/android/dice-roller.apk.idsig
+Deployment/DiceRoller/android/dice-roller.apk
